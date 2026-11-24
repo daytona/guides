@@ -1,0 +1,19 @@
+SDK2-MIGRATION.md
+  s_daa170d9b14e4a::t_22108c1a1f73fe 9,11-12,49-59,61-62,64-65,68,70,72-77,79,82-94,113,182-186,193,199,201-237,241,263,299,318,323,427-428
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5a59733622e4ffd2851635691e746e156aca0f4c",
+  "prompts": {},
+  "sessions": {
+    "s_daa170d9b14e4a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_df25cf7a2ffeV9avBuqZcEiFcb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
