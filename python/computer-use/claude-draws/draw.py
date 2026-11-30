@@ -27,7 +27,7 @@ from pathlib import Path
 
 from anthropic import Anthropic
 from anthropic.tools.computer import BetaComputerConfirmContext
-from daytona import Sandbox, SessionExecuteRequest
+from daytona.v0 import Sandbox, SessionExecuteRequest
 from daytona_claude_toolsets import DaytonaComputer
 
 HERE = Path(__file__).resolve().parent
@@ -116,7 +116,6 @@ def launch_chromium(sandbox: Sandbox) -> None:
     probe: once it answers, the window is up.
     """
     port = 20000 + secrets.randbelow(20000)
-    is_root = sandbox.process.exec("id -u").result.strip() == "0"
     flags = [
         # Bound to loopback explicitly: this endpoint can drive the browser, and it is only ever
         # used from inside the sandbox as the readiness probe below.
@@ -135,8 +134,10 @@ def launch_chromium(sandbox: Sandbox) -> None:
         "--password-store=basic",
         # Pages restored from the back-forward cache fire no load events to wait for.
         "--disable-features=BackForwardCache",
-        # Chromium's sandbox cannot start as root; the Daytona sandbox is then the isolation.
-        *(["--no-sandbox"] if is_root else []),
+        # Chromium's own sandbox cannot start as root, and as the sandbox's regular user it needs
+        # unprivileged user namespaces, which Daytona sandboxes don't allow. The Daytona sandbox
+        # is the isolation either way.
+        "--no-sandbox",
         # App mode: no tab strip or omnibox, so the whole window is the sketchpad.
         f"--app=file://{REMOTE_HTML}",
     ]
