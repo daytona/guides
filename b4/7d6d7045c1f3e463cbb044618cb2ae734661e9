@@ -1,0 +1,19 @@
+typescript/kimi/kimi-cli/package-lock.json
+  s_e102a4eb4d4516::t_67fcfb995e7577 18-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b47d6d7045c1f3e463cbb044618cb2ae734661e9",
+  "prompts": {},
+  "sessions": {
+    "s_e102a4eb4d4516": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd36b221fffea4o5yH6p3FkPJe",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
