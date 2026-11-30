@@ -1,0 +1,19 @@
+typescript/computer-use/claude-draws/src/draw.ts
+  s_8bfc0d5d735fe6::t_7107e9ecaaaeb7 110-113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7923e05acb4f234d233afd7c6dddc55ad9ab40bf",
+  "prompts": {},
+  "sessions": {
+    "s_8bfc0d5d735fe6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd37ecc65ffeHO7GOKDwU31qVI",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
