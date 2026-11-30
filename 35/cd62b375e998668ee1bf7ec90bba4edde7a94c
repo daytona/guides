@@ -1,0 +1,19 @@
+typescript/computer-use/claude-draws/.npmrc
+  s_32721398bff64c::t_f8507e0060ec3e 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "35cd62b375e998668ee1bf7ec90bba4edde7a94c",
+  "prompts": {},
+  "sessions": {
+    "s_32721398bff64c": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_e622e1fdfffeEZnbDuYif6LqN9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
