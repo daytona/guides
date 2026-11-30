@@ -27,7 +27,7 @@ from pathlib import Path
 
 from anthropic import Anthropic
 from anthropic.tools.computer import BetaComputerConfirmContext
-from daytona import Sandbox, SessionExecuteRequest
+from daytona.v0 import Sandbox, SessionExecuteRequest
 from daytona_claude_toolsets import DaytonaComputer
 
 HERE = Path(__file__).resolve().parent
