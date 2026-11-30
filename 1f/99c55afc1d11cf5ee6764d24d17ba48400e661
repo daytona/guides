@@ -1,0 +1,19 @@
+.github/ISSUE_TEMPLATE/bug_report.md
+  s_8e1dcb6783ab6f::t_4f498b273912cc 33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1f99c55afc1d11cf5ee6764d24d17ba48400e661",
+  "prompts": {},
+  "sessions": {
+    "s_8e1dcb6783ab6f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd30f8488ffebhxVWOjmLjiSCY",
+        "model": "gpt-6-luna-fast"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
