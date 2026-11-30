@@ -3,7 +3,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { BetaComputerConfirmContext } from '@anthropic-ai/sdk/helpers/beta/toolsets'
 import { DaytonaComputer } from '@daytona/claude-toolsets'
-import type { Sandbox } from '@daytona/sdk'
+import type { Sandbox } from '@daytona/sdk/v0'
 import { randomInt } from 'node:crypto'
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'

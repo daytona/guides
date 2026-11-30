@@ -13,7 +13,7 @@ The [Python version](../../../python/computer-use/claude-draws) of this example 
 
 ## Requirements
 
-- Node.js 20 or higher on your machine.
+- Node.js 22.15 or higher on your machine.
 - A Daytona account and API key.
 - An Anthropic API key.
 
