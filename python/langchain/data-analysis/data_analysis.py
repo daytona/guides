@@ -13,7 +13,7 @@ from langchain.chat_models import init_chat_model  # pylint: disable=import-erro
 # pylint: disable=import-error
 from langchain_daytona_data_analysis import DaytonaDataAnalysisTool
 
-from daytona import ExecutionArtifacts
+from daytona.v0 import ExecutionArtifacts
 
 load_dotenv()
 
