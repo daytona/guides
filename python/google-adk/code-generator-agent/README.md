@@ -49,7 +49,7 @@ Before proceeding, complete the following steps:
 2. Install dependencies:
 
    ```bash
-   pip install -U google-adk daytona-adk python-dotenv
+   pip install -U google-adk "daytona-adk>=1,<2" python-dotenv
    ```
 
 3. Run the example:
