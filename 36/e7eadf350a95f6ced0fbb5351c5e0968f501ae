@@ -1,0 +1,19 @@
+python/google-adk/code-generator-agent/README.md
+  s_0099656e562fa7::t_47ad542e2d50e9 52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "36e7eadf350a95f6ced0fbb5351c5e0968f501ae",
+  "prompts": {},
+  "sessions": {
+    "s_0099656e562fa7": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd37f2b1effeaxzfG8aAihoavd",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
