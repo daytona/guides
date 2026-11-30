@@ -1,0 +1,21 @@
+python/langchain/data-analysis/README.md
+  s_0099656e562fa7::t_b5e87ff48b3cb4 58
+python/langchain/data-analysis/data_analysis.py
+  s_0099656e562fa7::t_b699323d3c7e7c 16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bd4683c7beb18fdc1105e1a1c74da54376c8589f",
+  "prompts": {},
+  "sessions": {
+    "s_0099656e562fa7": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd37f2b1effeaxzfG8aAihoavd",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
