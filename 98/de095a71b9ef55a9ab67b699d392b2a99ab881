@@ -1,0 +1,19 @@
+python/computer-use/claude-draws/draw.py
+  s_0099656e562fa7::t_8ae3e34fc17197 137-140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "98de095a71b9ef55a9ab67b699d392b2a99ab881",
+  "prompts": {},
+  "sessions": {
+    "s_0099656e562fa7": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd37f2b1effeaxzfG8aAihoavd",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
