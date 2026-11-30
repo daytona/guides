@@ -92,7 +92,6 @@ async function readChromiumLog(sandbox: Sandbox): Promise<string> {
 
 async function launchChromium(sandbox: Sandbox): Promise<void> {
   const port = randomInt(20_000, 40_000)
-  const isRoot = (await sandbox.process.executeCommand('id -u')).result.trim() === '0'
   const flags = [
     '--remote-debugging-address=127.0.0.1',
     `--remote-debugging-port=${port}`,
@@ -108,7 +107,10 @@ async function launchChromium(sandbox: Sandbox): Promise<void> {
     '--disable-sync',
     '--password-store=basic',
     '--disable-features=BackForwardCache',
-    ...(isRoot ? ['--no-sandbox'] : []),
+    // Chromium's own sandbox cannot start as root, and as the sandbox's regular user it needs
+    // unprivileged user namespaces, which Daytona sandboxes don't allow. The Daytona sandbox
+    // is the isolation either way.
+    '--no-sandbox',
     `--app=file://${REMOTE_HTML}`,
   ]
   const environment = [
