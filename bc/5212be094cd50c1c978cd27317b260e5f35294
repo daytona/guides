@@ -1,0 +1,34 @@
+python/cognition/devin-outposts/tests/test_windows_snapshot_v0_review.py
+  s_62e769ed49f226::t_2fc589163b169a 54-56,70-72,80-83
+  s_62e769ed49f226::t_7b525208ecff6c 1-16,18-22,24-53,57-69,73-79,84,86-89,91
+  s_62e769ed49f226::t_f664a6b7f18685 17,23,85,90
+python/cognition/devin-outposts/tests/test_builder_review.py
+  s_62e769ed49f226::t_fb4945ec2f2a48 6,10,83-87,89-91,93-94,110
+  s_62e769ed49f226::t_01162dd25b1470 80-82
+  s_62e769ed49f226::t_a29c359d7ec67c 13,76-79,88,92,95-109,111-112
+  s_0099656e562fa7::t_3b615c29a25732 113-114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bc5212be094cd50c1c978cd27317b260e5f35294",
+  "prompts": {},
+  "sessions": {
+    "s_0099656e562fa7": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd37f2b1effeaxzfG8aAihoavd",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    },
+    "s_62e769ed49f226": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd37d2884ffeJbohunRFmFI00m",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
