@@ -5,7 +5,7 @@
   "description": "Let Claude draw on a canvas sketchpad in a Daytona sandbox desktop",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.15.0"
   },
   "scripts": {
     "start": "tsx src/draw.ts",
@@ -13,8 +13,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": ">=0.132.0",
-    "@daytona/claude-toolsets": "^1.0.0",
-    "@daytona/sdk": "^0.223.0"
+    "@daytona/claude-toolsets": "^2.0.1",
+    "@daytona/sdk": "2.1.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
