@@ -30,7 +30,7 @@ If applicable, add screenshots to help explain your problem.
 **Environment (please provide what's relevant):**
 
 - Guide: [e.g. `typescript/openai/codex-sdk`]
-- Daytona SDK version: [e.g. `@daytona/sdk` 0.x / `daytona` 0.x]
+- Daytona SDK version: [e.g. `@daytona/sdk` 2.x / `daytona` 2.x, or 0.x for guides not yet migrated]
 - Runtime: [e.g. Node.js 20.x / Python 3.12]
 - OS: [e.g. macOS 14, Ubuntu 24.04]
 
