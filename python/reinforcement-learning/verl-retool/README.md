@@ -13,6 +13,8 @@ The Docker backend can also run standalone without a veRL checkout.
 - A Python environment where veRL is already installed
 - Either `DAYTONA_API_KEY` or `DAYTONA_JWT_TOKEN` exported in your shell (for the Daytona backend)
 
+Keep Daytona credentials in the host process running this benchmark, not in the tool config's `env_vars` or per-execution `envs`. The benchmark sends Python snippets to the sandbox; it does not run model inference there. For ReTool training, download models and datasets on the training host and keep any Hugging Face credentials there too.
+
 ## Quick Start
 
 From your veRL environment:

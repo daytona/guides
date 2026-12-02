@@ -30,6 +30,24 @@ A coding agent powered by [AWS Kiro's CLI](https://kiro.dev/docs/cli/) running i
    DAYTONA_API_KEY=your_daytona_key
    ```
 
+   Keep `DAYTONA_API_KEY` on the trusted host; never pass it into the sandbox.
+
+### Credential Boundaries
+
+This example uses device authorization and a cached login, not an API-key environment variable.
+Kiro writes login credentials to `~/.local/share/kiro-cli/data.sqlite3` inside the sandbox.
+Agent commands can access this authenticated environment, including the cached credentials.
+Cleanup attempts to delete the sandbox on exit. If cleanup fails, delete it from the Daytona Dashboard.
+Do not snapshot or export an authenticated home directory.
+
+[Daytona Secrets](https://www.daytona.io/docs/en/secrets/#substitution-scope) only substitute literal placeholders in outbound HTTPS request headers.
+They do not replace device authorization or resolve credentials in local files, request bodies, or local signing operations.
+Do not replace Kiro's cached tokens with placeholders.
+
+Kiro also documents [API-key authentication for eligible paid plans](https://kiro.dev/docs/cli/headless/#authentication).
+This companion does not implement that flow, and its compatibility with Daytona Secrets is unverified.
+Keep the shown device login unless you independently establish the key's request-header behavior and exact API hosts.
+
 ## Run
 
 ```bash

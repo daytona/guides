@@ -52,6 +52,8 @@ npx convex env set DAYTONA_API_KEY dtn_...
 npx convex env set OPENAI_API_KEY sk-...
 ```
 
+Keep both keys on the Convex deployment. The action calls OpenAI; the sandbox receives scaffold files and generated `App.jsx`, not the deployment's keys. Put API-backed app features in authenticated Convex actions. Do not embed keys in generated React code, `VITE_` variables, or sandbox `envVars`.
+
 ## Run
 
 ```bash
@@ -92,6 +94,8 @@ ai-app-builder/
 ## Security note
 
 This is a development example: its Convex functions are unauthenticated, and anyone with your deployment URL could trigger LLM generations and sandbox usage on your keys. Run it against a local/dev deployment. Before deploying anything like this publicly, add authentication in the Convex functions and scope sandboxes per user with the component's `userKey` (see the [component's authorization docs](https://github.com/daytona/integrations/tree/main/packages/convex#authorization)).
+
+Signed preview URLs grant access without an API key until they expire. Restrict who can read the app rows containing them.
 
 ## Sandbox lifecycle & cost notes
 

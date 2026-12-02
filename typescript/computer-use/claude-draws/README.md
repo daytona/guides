@@ -38,6 +38,8 @@ Environment variables:
 - `MAX_TURNS`: optional, maximum model/tool iterations. Defaults to `120`.
 - `OUTPUT_PATH`: optional path for a final PNG screenshot after the model finishes.
 
+Keep both API keys on the host. The Anthropic model loop runs in `src/draw.ts`; the sandbox runs Chromium and the uploaded sketchpad. Do not mount either key as a sandbox Secret or type it into the desktop. Host SDK clients need real credentials, not stored Secret names or sandbox placeholders.
+
 ## Workflow
 
 1. Put your keys in `.env` and run the script:

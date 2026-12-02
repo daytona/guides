@@ -24,12 +24,14 @@ The Agents API uses two OpenAI keys so the credential exposed to sandbox code is
 
 - `OPENAI_API_KEY` — **application key.** Creates and streams sessions and runs model inference. Stays on your machine. Grant it `api.agents.read`, `api.agents.write`, and `api.responses.write`.
 - `OPENAI_EXECUTOR_API_KEY` — **executor key.** The only credential passed into the sandbox, where agent-generated code can read it. Create it as a restricted **environment key** with `api.agents.environments.connect`; set every other permission to **None**.
-- `DAYTONA_API_KEY` — access to Daytona sandboxes. Get it from the [Daytona Dashboard](https://app.daytona.io/dashboard/keys).
-- `OPENAI_WEBHOOK_SECRET` — **webhook-managed example only.** The signing secret for your OpenAI webhook endpoint; `webhook_managed.py` uses it to verify that deliveries came from OpenAI.
+- `DAYTONA_API_KEY` — host-only access to Daytona sandboxes. Get it from the [Daytona Dashboard](https://app.daytona.io/dashboard/keys).
+- `OPENAI_WEBHOOK_SECRET` — **webhook-managed example only.** Stays on the host to verify inbound webhook signatures locally. Outbound Secret substitution cannot perform that verification.
 
 Create the application key from the [OpenAI Developer Platform](https://platform.openai.com/api-keys) and the executor key on the [Agents tab](https://platform.openai.com/agents?tab=environments&environment_view=keys), both for the same organization, project, and user or service account that owns the session. Copy `.env.example` to `.env` and fill in the values.
 
 > Note: the application key needs `api.agents.write` for session operations and `api.responses.write` for model inference.
+
+Do not replace the executor key with a Daytona Secret placeholder. The executor uses an upgraded WebSocket connection, where substitution is unsupported. See [A note on Daytona Secrets](#a-note-on-daytona-secrets).
 
 ## Getting Started
 
@@ -85,4 +87,4 @@ For long-running or many-session workloads, use the **webhook-managed** pattern:
 
 ## A note on Daytona Secrets
 
-Some Daytona guides inject the OpenAI key with [Daytona Secrets](https://www.daytona.io/docs/en/secrets/), which keep the raw value out of the sandbox and substitute it into outbound HTTPS request headers. That works for tools that call `https://api.openai.com` directly. It is **not** currently suitable for the Agents API executor: the executor's data plane is a WebSocket to `codex-cloud-environments.chatgpt.com`, and Secret substitution on that upgraded connection is not yet supported. Pass the executor key as an environment variable, and keep it least-privilege (`api.agents.environments.connect`) so its exposure to sandbox code is harmless.
+[Daytona Secrets](https://www.daytona.io/docs/en/secrets/) substitute placeholders only in outbound HTTPS request headers. They are **not** currently suitable for this executor: its data plane is a WebSocket to `codex-cloud-environments.chatgpt.com`, and substitution on that upgraded connection is unsupported. Allowlisting both hosts does not change that limitation. Pass only the restricted executor key as an environment variable. Limiting it to `api.agents.environments.connect` reduces the impact of exposure, but sandbox code can still read and use it.

@@ -23,6 +23,8 @@ Create a `.env` file in the project directory with the following variables:
 - `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from the [Daytona Dashboard](https://app.daytona.io/dashboard/keys).
 - `ANTHROPIC_API_KEY`: Required for the Anthropic provider. Get it from the [Anthropic Console](https://console.anthropic.com/).
 
+Keep both keys on the host running `src/index.ts`. The Vercel AI SDK invokes the model there; the sandbox only executes generated code and tool commands. Do not upload `.env`, place keys in tool arguments, or forward them through sandbox `envVars`.
+
 ## Getting Started
 
 ### Setup and Run
@@ -156,7 +158,7 @@ import { openai } from '@ai-sdk/openai'
 const MODEL = openai('gpt-4o')
 ```
 
-Set `OPENAI_API_KEY` in `.env` instead of `ANTHROPIC_API_KEY`.
+Set `OPENAI_API_KEY` in the host's `.env` instead of `ANTHROPIC_API_KEY`. Before running, replace `ANTHROPIC_API_KEY` with `OPENAI_API_KEY` in `main()`'s startup validation and error messages. The checked-in script still validates the Anthropic key.
 
 ### Fireworks AI
 
@@ -172,4 +174,4 @@ import { fireworks } from '@ai-sdk/fireworks'
 const MODEL = fireworks('accounts/fireworks/models/kimi-k2p6')
 ```
 
-Set `FIREWORKS_API_KEY` in `.env` instead of `ANTHROPIC_API_KEY`.
+Set `FIREWORKS_API_KEY` in the host's `.env` instead of `ANTHROPIC_API_KEY`. Before running, replace `ANTHROPIC_API_KEY` with `FIREWORKS_API_KEY` in `main()`'s startup validation and error messages. Keep the provider key on the host.

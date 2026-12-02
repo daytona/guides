@@ -30,6 +30,8 @@ To run the coding agent, you need to set the following environment variables:
 
 See the `.env.example` file for the exact structure and variable names. Copy `.env.example` to `.env` and fill in your API keys before running the agent.
 
+Keep these keys in the process running AgentKit. The Anthropic model runs there; `src/utils.ts` creates a sandbox without forwarding either key. Do not supply them through `codeRunTool` or `shellTool`'s `env` argument. Those values reach sandbox code and tool logs; the Notes app needs no sandbox credentials.
+
 ## Getting Started
 
 Before proceeding with either Local or Docker setup, complete the following steps:
@@ -53,16 +55,27 @@ Before proceeding with either Local or Docker setup, complete the following step
 
 ### 2. Docker Setup
 
-1. Build the Docker image:
+1. Before building, create a local `.dockerignore`:
+
+   ```text
+   .env
+   .env.*
+   !.env.example
+   node_modules
+   ```
+
+   The Dockerfile copies the build context into the image. Excluding `.env` keeps credentials out of image layers.
+
+2. Build the Docker image:
 
    ```bash
    docker buildx build . -t coding-agent
    ```
 
-2. Run the container:
+3. Pass the keys at runtime to the container running AgentKit, not to the Daytona sandbox:
 
    ```bash
-   docker run --rm -it coding-agent
+   docker run --rm -it --env-file .env coding-agent
    ```
 
 ## Configuration

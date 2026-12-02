@@ -24,6 +24,8 @@ DSPy's [RLM (Recursive Language Model)](https://dspy.ai/) module gives an LLM a 
 - `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
 - `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, or `ANTHROPIC_API_KEY`: Required for your LLM provider (depending on which model you use)
 
+Keep these keys on the host. Both the outer DSPy loop and nested `llm_query()` / `llm_query_batched()` calls invoke the model there through the broker. Do not upload `.env` or forward host keys through `sandbox_params`. Custom host-side tools retain their own credentials; only return the data the sandbox needs.
+
 ## Getting Started
 
 ### Setup and Run

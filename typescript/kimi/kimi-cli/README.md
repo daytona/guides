@@ -2,10 +2,14 @@
 
 A headless coding agent powered by [Moonshot AI's Kimi CLI](https://www.kimi.com/code/) running inside secure [Daytona sandboxes](https://www.daytona.io/), streaming its task output back to your terminal in real time.
 
+> **Legacy CLI compatibility:** The companion installs Python `kimi-cli`.
+> [Moonshot has archived that CLI](https://github.com/MoonshotAI/kimi-cli) and warns that existing installations will stop working.
+> The adaptation below changes credential placement, not the executable. It does not establish compatibility with the replacement Kimi Code CLI.
+
 ## Features
 
 - **Secure sandbox execution:** The Kimi CLI and any code it runs stay inside an isolated Daytona sandbox.
-- **Fully headless:** Your Kimi API key is injected at sandbox creation, so there is no browser login or device flow to complete.
+- **Headless authentication:** After the local adaptation below, a named Kimi secret is mounted at sandbox creation instead of a raw key.
 - **Streaming output:** Forwards the CLI's live output straight to your terminal as the agent works.
 - **No permission prompts:** Runs each task with `--yolo` so it never blocks waiting for approval.
 - **Multi-turn memory:** Turns after the first use `-C`, so the conversation keeps context across prompts.
@@ -16,7 +20,10 @@ A headless coding agent powered by [Moonshot AI's Kimi CLI](https://www.kimi.com
 - A Daytona API key from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
 - A Kimi API key from the [Kimi API Platform](https://platform.kimi.ai/console/api-keys)
 
-## Setup
+## Recommended Setup: Daytona Secrets
+
+The unmodified source passes a raw Kimi key into the sandbox. Apply this local adaptation before running the legacy example.
+The example pins `@daytona/sdk` 2.1.0, which exposes sandbox creation through `daytona.v0`.
 
 1. Install dependencies:
 
@@ -24,12 +31,48 @@ A headless coding agent powered by [Moonshot AI's Kimi CLI](https://www.kimi.com
    npm install
    ```
 
-2. Copy `.env.example` to `.env` and add your API keys:
+2. Copy `.env.example` to `.env`. Remove `SANDBOX_KIMI_API_KEY` and keep only the host's Daytona credential:
 
    ```bash
    DAYTONA_API_KEY=your_daytona_key
-   SANDBOX_KIMI_API_KEY=your_kimi_key
    ```
+
+   Keep `DAYTONA_API_KEY` on the trusted host; never pass it into the sandbox.
+
+3. In the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets), select the organization that will own the sandbox.
+   Create `kimi-api-key` with a Moonshot Open Platform key authorized for `api.moonshot.ai`.
+   Set **Allowed Hosts** to exactly `api.moonshot.ai`; omitting hosts leaves the secret unrestricted.
+   A Kimi Code subscription credential is not interchangeable with an Open Platform key.
+
+   v0 secrets are organization-scoped. Provisioning requires `manage:secrets`.
+   The runtime Daytona key needs `write:sandboxes` to mount an existing secret, not `manage:secrets`.
+
+4. In `src/index.ts`, delete this entire startup validator:
+
+   ```typescript
+   if (!process.env.SANDBOX_KIMI_API_KEY) {
+     console.error('Error: SANDBOX_KIMI_API_KEY environment variable is not set')
+     console.error('Get a Kimi API key from https://platform.kimi.ai/console/api-keys')
+     process.exit(1)
+   }
+   ```
+
+   Keep the `DAYTONA_API_KEY` validator.
+
+5. Replace the sandbox creation call in `src/index.ts` with:
+
+   ```typescript
+   sandbox = await daytona.v0.create({
+     envVars: {
+       KIMI_BASE_URL: 'https://api.moonshot.ai/v1',
+       KIMI_MODEL_NAME: 'kimi-k3',
+     },
+     secrets: { KIMI_API_KEY: 'kimi-api-key' },
+   })
+   ```
+
+   The mapping is **sandbox environment variable → stored secret name**.
+   Keep `KIMI_BASE_URL` and `KIMI_MODEL_NAME` as non-sensitive configuration; the legacy CLI requires all three variables.
 
 ## Run
 
@@ -41,57 +84,19 @@ Then type a prompt at the `User:` prompt and watch the agent stream its work. Pr
 
 ## What's happening
 
-The script creates a Daytona sandbox with `KIMI_API_KEY`, `KIMI_BASE_URL`, and `KIMI_MODEL_NAME` injected at create time, so the CLI authenticates headlessly - no browser login or device flow. All three are needed: with no config file in the fresh sandbox, the CLI builds its model provider entirely from the environment, and it refuses to run ("LLM not set") if the base URL or model name is missing. The sample points at Moonshot's Open Platform endpoint (`https://api.moonshot.ai/v1`) with the `kimi-k3` model; change either in `src/index.ts` if you need a different endpoint or model (`GET https://api.moonshot.ai/v1/models` lists what your key can use). It then installs the CLI with `pip install kimi-cli` and confirms the install by running the binary by its full path with `"$HOME/.local/bin/kimi" --version`. pip's user install always drops the entrypoint at `$HOME/.local/bin/kimi`, but that directory is not always on the sandbox shell's `PATH`, and running by full path skips the `PATH` lookup entirely, so the check works the same regardless of how any given sandbox sets `PATH`.
+After the local adaptation, the script mounts a named secret as `KIMI_API_KEY` and supplies `KIMI_BASE_URL` and `KIMI_MODEL_NAME` through `envVars`. The legacy CLI builds its provider from all three variables in a fresh sandbox; without the base URL or model, it reports "LLM not set". This example uses `https://api.moonshot.ai/v1` and `kimi-k3`. If you change the endpoint in `src/index.ts`, update the secret's exact allowed host too. `GET https://api.moonshot.ai/v1/models` lists models available to your Open Platform key. The script installs `kimi-cli` with pip and confirms the binary with `"$HOME/.local/bin/kimi" --version`; this does not establish compatibility with the replacement CLI.
 
 Each turn opens a PTY in the sandbox. Rather than run Kimi as a child of that shell, the script tells the shell to `exec` Kimi, which makes Kimi take over the shell's process. This buys two things. First, the output you see is exactly what Kimi prints, with no shell prompt or echoed command around it, so it looks the same as running Kimi on your own machine. Second, because Kimi replaced the shell, the PTY closes the moment Kimi exits, which is how the script knows the turn has finished. A short readiness marker is printed right before `exec`; the script hides everything up to that marker (the shell's echoed launch line) and streams every byte after it.
 
 Every prompt runs `kimi -p "<prompt>" --yolo`: `-p` processes a single prompt and exits, and `--yolo` auto-approves tool calls so the run never blocks on a confirmation. Every turn after the first adds `-C`, which continues the most recent session from the working directory, so context carries across prompts even though each turn is a separate CLI invocation. Kimi persists those sessions inside the sandbox; when you exit, the sandbox and everything stored inside it are deleted automatically.
 
-## Alternative: inject the key as a Daytona Secret
+## Credential Boundaries
 
-The quickstart passes the Kimi key into the sandbox as a plain environment variable, so anything running inside the sandbox - including the agent itself - can read the raw key with `env`. [Daytona Secrets](https://www.daytona.io/docs/en/secrets/) keep the raw value out of the sandbox entirely: the environment variable holds only an opaque placeholder (`dtn_secret_<id>`), and Daytona's outbound proxy substitutes the real value into HTTPS request headers at egress - and only for requests to the hosts the Secret allows. An agent that dumps the environment or exfiltrates it never sees a usable key.
-
-The Secret-based flow uses `daytona.v0` from the `@daytona/sdk` version this guide pins and a one-time Secret setup:
-
-1. Create the Secret once for your organization - in the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets) or with a one-off script (save as `create-secret.ts` next to this guide's `.env` and run `npx tsx create-secret.ts`):
-
-   ```typescript
-   import { Daytona } from '@daytona/sdk'
-   import * as dotenv from 'dotenv'
-
-   dotenv.config()
-
-   async function main() {
-     const value = process.env.SANDBOX_KIMI_API_KEY
-     if (!value) throw new Error('SANDBOX_KIMI_API_KEY is not set')
-
-     const daytona = new Daytona()
-     await daytona.v0.secret.create({
-       name: 'kimi-api-key',
-       value,
-       hosts: ['api.moonshot.ai'], // the only host the real key may be sent to
-     })
-   }
-
-   main()
-   ```
-
-2. In `src/index.ts`, swap the `KIMI_API_KEY` env var for a `secrets:` mapping (environment variable name to Secret name). Only the API key is secret - `KIMI_BASE_URL` and `KIMI_MODEL_NAME` carry no credentials and stay plain env vars, and all three variables remain required by the CLI:
-
-   ```diff
-    sandbox = await daytona.v0.create({
-      envVars: {
-   -    KIMI_API_KEY: process.env.SANDBOX_KIMI_API_KEY,
-        KIMI_BASE_URL: 'https://api.moonshot.ai/v1',
-        KIMI_MODEL_NAME: 'kimi-k3',
-      },
-   +  secrets: {
-   +    KIMI_API_KEY: 'kimi-api-key',
-   +  },
-    })
-   ```
-
-Inside the sandbox, `env` now shows `KIMI_API_KEY=dtn_secret_...`, yet the CLI still authenticates: it sends the key as an HTTPS request header to `api.moonshot.ai`, where the proxy swaps in the real value. Substitution happens only in HTTPS request headers toward allowed hosts - requests to any other host carry the harmless placeholder. See the [Secrets documentation](https://www.daytona.io/docs/en/secrets/) for the full substitution scope.
+After the local adaptation, Kimi receives a placeholder as `KIMI_API_KEY`.
+Daytona substitutes the literal placeholder only in outbound HTTPS request headers to `api.moonshot.ai`, not bodies or query strings.
+The host allowlist does not restrict API actions or charges; sandbox code can still use the allowed Moonshot service.
+Use provider-side permissions and spending limits. The secret name is not a permission boundary.
+See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets/#substitution-scope).
 
 ## Example Output
 

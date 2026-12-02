@@ -105,6 +105,8 @@ CURSOR_API_KEY=replace-with-your-cursor-service-account-key
 
 Use a target that supports the class that you will build. Do not add `CURSOR_AGENT_WORKER_ID`, `CURSOR_POOL`, or `CURSOR_REQUEST_ID`. Cursor supplies these claim values.
 
+Keep `DAYTONA_API_KEY` on the controller computer. The helper passes the real `CURSOR_API_KEY` to the worker sandbox. Cursor's worker authentication transport has not been verified with Daytona [Secrets](https://www.daytona.io/docs/en/secrets#substitution-scope). Outbound HTTP/2 and proxy support alone do not establish compatibility. Do not replace this key with a stored Secret name or placeholder.
+
 ## Build a snapshot
 
 The builder creates or reuses a content-addressed snapshot. It stores no API keys. Select one class and target:
@@ -215,7 +217,7 @@ Use a dedicated, least-privilege service account for each customer. Rotate the k
 
 Cursor sends short-lived GitHub credentials to the claimed worker. This guide stores no GitHub token. Cursor receives file chunks for inference and uploaded artifacts. Review [Cursor's security and network model](https://cursor.com/docs/cloud-agent/security-network).
 
-The checkout hook fetches with that short-lived token only. Nothing stores a long-lived credential in the sandbox.
+The checkout hook uses only the run's short-lived GitHub token. The separate Cursor service-account key remains readable inside the worker sandbox; short-lived GitHub credentials do not remove that exposure.
 
 ## Validation
 

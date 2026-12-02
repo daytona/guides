@@ -28,6 +28,8 @@ Two modes are included: a lightweight single-episode demo (`run.py`) and a full 
 
 - `DAYTONA_API_KEY`: Required for Daytona sandbox access. Get it from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
 
+Keep `DAYTONA_API_KEY` on the host. Training and vLLM inference run on the trainer's GPUs, not in the FinQA sandboxes. If you choose an authenticated model, keep its Hugging Face credentials on that trainer too. The default FinQA dataset is public; do not bake tokens into the snapshot or forward training credentials over the environment's WebSocket connection.
+
 ## Getting Started
 
 ### Setup and Run

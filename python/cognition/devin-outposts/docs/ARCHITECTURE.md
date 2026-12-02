@@ -118,7 +118,14 @@ A lightweight poller lists pending queue entries every few seconds and reconcile
 
 ### Secret handling
 
-Worker credentials are passed through the process execution environment rather than interpolated into command strings, and configured secrets are redacted from exception logs. The Devin Outposts machine token and the Daytona API token have separate roles and are not interchangeable.
+The credentials have separate roles:
+
+- `DAYTONA_API_KEY` stays on the orchestrator host and authenticates sandbox and snapshot operations.
+- `DEVIN_OUTPOSTS_TOKEN` stays on the host and authenticates queue list, watch, claim, and release requests.
+- A claim supplies a separate session connect token. The launcher passes it as `DEVIN_OUTPOST_CONNECT_TOKEN` to `devin-remote` inside the sandbox. Windows stages that environment in `launch.json`; the bootstrap removes the file before starting the worker. The real token remains in the worker's environment.
+- Optional `GIT_TOKEN` is passed to the toolbox clone request as its password. It is not host-only. Use a short-lived, repository-scoped read token and credential-free repository URLs.
+
+Worker credentials are not interpolated into shell command strings. Configured host credentials are redacted from exception logs, but this does not prevent sandbox code from reading credentials it receives. Mounting a named Daytona Secret alone does not rewrite the clone request or the worker's authentication flow. Compatibility of the pinned remote's protocol with HTTPS-header substitution is unverified; do not replace its session token with a placeholder.
 
 ## Known platform caveats
 

@@ -45,6 +45,8 @@ DAYTONA_API_KEY=your_daytona_api_key
 OPENAI_API_KEY=your_openai_api_key
 ```
 
+Keep both keys in the application running AG2. `bug_fixer` calls OpenAI there; the executor sends generated code to Daytona. Do not upload `.env` or pass these keys through `DaytonaCodeExecutor(env_vars=...)`. Generated code can read sandbox environment variables, and these bug-fixing examples need no sandbox credentials.
+
 4. Run the example:
 
 ```bash

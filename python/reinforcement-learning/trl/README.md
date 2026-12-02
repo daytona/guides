@@ -23,6 +23,8 @@ In the guide, we use GRPO to train `Qwen3-1.7B-Base` model on two code writing t
 
 - `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
 
+Keep `DAYTONA_API_KEY` on the training host. TRL loads the model and runs colocated vLLM inference there; sandboxes only evaluate generated Python. If a replacement model requires Hugging Face authentication, keep its credentials on the training host too. Do not copy `.env` or forward training credentials into the evaluation pool.
+
 ## Getting Started
 
 ### Setup and Run

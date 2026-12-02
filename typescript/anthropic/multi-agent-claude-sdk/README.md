@@ -9,7 +9,7 @@ This example demonstrates a **two-agent system** where:
 
 The Project Manager receives user requests, breaks them down into tasks, delegates coding work to the Developer Agent, reviews the outputs, and communicates results back to the user. This creates a hierarchical agent architecture where high-level planning is separated from low-level code execution.
 
-> Note: Both agents use Anthropic API keys. The Developer Agent's key is passed into the sandbox environment and may be accessible to any code executed within it.
+> The checked-in example forwards a raw Developer Agent key and falls back to the host's Project Manager key. Apply the recommended local adaptation below before running it.
 
 ## Features
 
@@ -24,17 +24,45 @@ The Project Manager receives user requests, breaks them down into tasks, delegat
 
 - **Node.js:** Version 22.15 or higher is required
 
-## Environment Variables
+## Recommended: configure a Daytona Secret
 
-To run this example, you need to set the following environment variables:
+Copy `.env.example` to `.env`. Keep real credentials for the host's Daytona client and Project Manager Agent:
 
-- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
-- `ANTHROPIC_API_KEY`: Required for the **Project Manager Agent** (runs locally). Get it from [Claude Developer Platform](https://console.anthropic.com/settings/keys)
-- `SANDBOX_ANTHROPIC_API_KEY`: **Optional** for the **Developer Agent** (runs in sandbox). If not provided, defaults to using `ANTHROPIC_API_KEY`. Get it from [Claude Developer Platform](https://console.anthropic.com/settings/keys)
+```bash
+DAYTONA_API_KEY=your_daytona_key
+ANTHROPIC_API_KEY=your_local_project_manager_key
+```
 
-Create a `.env` file in the project directory with these variables.
+Get these from the [Daytona Dashboard](https://app.daytona.io/dashboard/keys) and [Claude Developer Platform](https://console.anthropic.com/settings/keys). Remove `SANDBOX_ANTHROPIC_API_KEY` from `.env`.
 
-**Note:** You can use a single `ANTHROPIC_API_KEY` for both agents, or provide a separate `SANDBOX_ANTHROPIC_API_KEY` for billing/tracking purposes.
+In the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets), create an organization-scoped Secret named `anthropic-api-key` for the sandbox Developer Agent. Store its Anthropic key as the value. Use the organization that will own the sandbox, and set allowed hosts to exactly `api.anthropic.com`. Omitting hosts leaves the Secret unrestricted.
+
+Provisioning requires `manage:secrets`. The runtime Daytona key needs `write:sandboxes` to mount an existing Secret, not `manage:secrets`.
+
+**Apply these local edits before running the checked-in example.** Its pinned `@daytona/sdk` 2.1.0 uses `daytona.v0`.
+
+In `src/index.ts`, delete this entire fallback and logging block, including its preceding comment:
+
+```typescript
+const sandboxApiKey = process.env.SANDBOX_ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY
+if (process.env.SANDBOX_ANTHROPIC_API_KEY) {
+  console.log('Using separate API key for Developer Agent sandbox')
+} else {
+  console.log('Using shared API key for both agents (SANDBOX_ANTHROPIC_API_KEY not set)')
+}
+```
+
+Replace the sandbox creation call with:
+
+```typescript
+const sandbox = await daytona.v0.create({
+  secrets: { ANTHROPIC_API_KEY: 'anthropic-api-key' },
+})
+```
+
+Keep both existing startup checks: `DAYTONA_API_KEY` and `ANTHROPIC_API_KEY`. The Project Manager's Anthropic client runs locally and still needs a real key. Do not replace it with a sandbox placeholder.
+
+The mapping is **sandbox environment variable → stored Secret name**. The Developer Agent receives a placeholder as `ANTHROPIC_API_KEY`. Daytona substitutes it in the Claude Agent SDK's outbound HTTPS `x-api-key` header to `api.anthropic.com`, not bodies or query strings. The host allowlist does not restrict API actions or charges; use provider-side limits. See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope).
 
 ## Getting Started
 
@@ -107,50 +135,6 @@ The two-agent system follows this workflow:
 
 - 🟢 **Green text** = Project Manager Agent (high-level planning and coordination)
 - ⚪ **White text** = Developer Agent (code execution and output)
-
-## Alternative: inject the key as a Daytona Secret
-
-The quickstart passes the Developer Agent's Anthropic key into the sandbox as a plain environment variable, so anything running inside the sandbox - including the agent itself - can read the raw key with `env`. [Daytona Secrets](https://www.daytona.io/docs/en/secrets/) keep the raw value out of the sandbox entirely: the environment variable holds only an opaque placeholder (`dtn_secret_<id>`), and Daytona's outbound proxy substitutes the real value into HTTPS request headers at egress - and only for requests to the hosts the Secret allows. An agent that dumps the environment or exfiltrates it never sees a usable key. The Project Manager Agent runs on your machine, not in the sandbox, so its `ANTHROPIC_API_KEY` is unaffected.
-
-The Secret-based flow uses `daytona.v0` from the `@daytona/sdk` version this guide pins and a one-time Secret setup:
-
-1. Create the Secret once for your organization - in the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets) or with a one-off script (save as `create-secret.ts` next to this guide's `.env` and run `npx tsx create-secret.ts`). Store whichever key you want the Developer Agent to use - the quickstart's `SANDBOX_ANTHROPIC_API_KEY`-with-fallback logic moves here:
-
-   ```typescript
-   import { Daytona } from '@daytona/sdk'
-   import * as dotenv from 'dotenv'
-
-   dotenv.config()
-
-   async function main() {
-     const value = process.env.SANDBOX_ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY
-     if (!value) throw new Error('Set SANDBOX_ANTHROPIC_API_KEY or ANTHROPIC_API_KEY in .env')
-
-     const daytona = new Daytona()
-     await daytona.v0.secret.create({
-       name: 'anthropic-api-key',
-       value,
-       hosts: ['api.anthropic.com'], // the only host the real key may be sent to
-     })
-   }
-
-   main()
-   ```
-
-2. In `src/index.ts`, swap the `ANTHROPIC_API_KEY` env var for a `secrets:` mapping (environment variable name to Secret name):
-
-   ```diff
-    const sandbox = await daytona.v0.create({
-   -  envVars: {
-   -    ANTHROPIC_API_KEY: sandboxApiKey,
-   -  },
-   +  secrets: {
-   +    ANTHROPIC_API_KEY: 'anthropic-api-key',
-   +  },
-    })
-   ```
-
-Inside the sandbox, `env` now shows `ANTHROPIC_API_KEY=dtn_secret_...`, yet the Developer Agent still authenticates: the Claude Agent SDK sends the key as the `x-api-key` HTTPS request header to `api.anthropic.com`, where the proxy swaps in the real value. Substitution happens only in HTTPS request headers toward allowed hosts - requests to any other host carry the harmless placeholder. See the [Secrets documentation](https://www.daytona.io/docs/en/secrets/) for the full substitution scope.
 
 ## Example Output
 

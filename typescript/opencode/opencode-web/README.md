@@ -23,6 +23,30 @@ To run this example, you need to set the following environment variable:
 
 Create a `.env` file in the project directory with this variable.
 
+### Optional Paid Provider: Mount a Named Secret
+
+OpenCode selects a free provider by default; it needs no personal model key. For a paid provider, mount a named Secret before startup instead of entering a raw key in the sandbox web interface.
+
+For Anthropic:
+
+1. In [Daytona Secrets](https://app.daytona.io/dashboard/secrets), create `anthropic-api-key` in the organization that will own the sandbox. Store your Anthropic API key there.
+2. Set allowed hosts to exactly `api.anthropic.com`. Omitting hosts leaves the secret unrestricted.
+3. Before `npm run start`, replace the sandbox creation call in `src/index.ts`:
+
+   ```typescript
+   sandbox = await daytona.v0.create({
+     secrets: { ANTHROPIC_API_KEY: 'anthropic-api-key' },
+   })
+   ```
+
+4. After startup, select an Anthropic model from the model menu without entering a raw key.
+
+The checked-in source pins `@daytona/sdk` 2.1.0 and does not mount provider Secrets until you apply this edit. There is no provider-key startup validator to remove. Keep `DAYTONA_API_KEY` in the host's `.env`; do not add the Anthropic key there or in the sandbox. Model calls run in the sandbox's OpenCode server.
+
+Provisioning requires `manage:secrets`; mounting an existing organization-scoped secret requires `write:sandboxes`. OpenCode sends the placeholder in the HTTPS `x-api-key` header to `api.anthropic.com`. The allowlist does not restrict API actions or charges.
+
+For another provider, use its exact API hostname and confirm it sends the credential unchanged in HTTPS headers. Bodies, query strings, WebSocket messages, and local signing are unsupported. See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope).
+
 ## Getting Started
 
 ### Setup and Run

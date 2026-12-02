@@ -41,6 +41,8 @@ To run this example, you need to set the following environment variables:
 
 Create a `.env` file in the project directory with the appropriate variables for your chosen provider.
 
+Keep `DAYTONA_API_KEY` and your selected provider key on the host. Both LiteLLM calls run there; the sandbox receives the CSV and generated Python code, not model credentials. Do not mount these host keys as sandbox Secrets or include them in generated code.
+
 ## Getting Started
 
 ### Setup and Run
@@ -58,11 +60,14 @@ Create a `.env` file in the project directory with the appropriate variables for
    pip install -e .
    ```
 
-3. Run the example:
+3. Export the values into the host process and run the example:
 
    ```bash
+   set -a; source .env; set +a  # macOS/Linux
    python ai_data_analyst.py
    ```
+
+   On PowerShell, set `$env:DAYTONA_API_KEY` and your chosen provider's key, such as `$env:ANTHROPIC_API_KEY`, before running.
 
 ## How It Works
 

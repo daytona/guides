@@ -4,7 +4,7 @@
 
 This example runs a coding agent with the capabilities of Claude Code inside a Daytona sandbox. You can interact with the agent via the CLI to run automations, build apps, and launch web apps or services using [Daytona preview links](https://www.daytona.io/docs/en/preview-and-authentication/#fetching-a-preview-link).
 
-> Note: In this example, your Anthropic API key is passed into the sandbox environment and may be accessible to any code executed within it.
+> The checked-in example forwards a raw Anthropic key. Apply the recommended local adaptation below before running it.
 
 ## Features
 
@@ -16,14 +16,42 @@ This example runs a coding agent with the capabilities of Claude Code inside a D
 
 - **Node.js:** Version 22.15 or higher is required
 
-## Environment Variables
+## Recommended: configure a Daytona Secret
 
-To run this example, you need to set the following environment variables:
+Get a [Daytona API key](https://app.daytona.io/dashboard/keys) and an [Anthropic API key](https://console.anthropic.com/settings/keys).
 
-- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
-- `SANDBOX_ANTHROPIC_API_KEY`: Required to run Claude Code. Get it from [Claude Developer Platform](https://console.anthropic.com/settings/keys)
+Copy `.env.example` to `.env`. Remove `SANDBOX_ANTHROPIC_API_KEY` and keep only the host's Daytona credential:
 
-Create a `.env` file in the project directory with these variables.
+```bash
+DAYTONA_API_KEY=your_daytona_key
+```
+
+In the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets), create an organization-scoped Secret named `anthropic-api-key`. Store the Anthropic key as its value. Use the organization that will own the sandbox, and set allowed hosts to exactly `api.anthropic.com`. Omitting hosts leaves the Secret unrestricted.
+
+Provisioning requires `manage:secrets`. The runtime Daytona key needs `write:sandboxes` to mount an existing Secret, not `manage:secrets`. Keep that Daytona key on the host.
+
+**Apply these local edits before running the checked-in example.** Its pinned `@daytona/sdk` 2.1.0 uses `daytona.v0`.
+
+In `src/index.ts`, delete the `// Check for Anthropic API key` comment and this entire startup check:
+
+```typescript
+if (!process.env.SANDBOX_ANTHROPIC_API_KEY) {
+  console.error('Error: SANDBOX_ANTHROPIC_API_KEY environment variable is not set')
+  console.error('Please create a .env file with your Anthropic API key')
+  process.exit(1)
+}
+```
+
+Keep the `DAYTONA_API_KEY` check. Replace the sandbox creation call with:
+
+```typescript
+sandbox = await daytona.v0.create({
+  snapshot: 'daytona-medium',
+  secrets: { ANTHROPIC_API_KEY: 'anthropic-api-key' },
+})
+```
+
+The mapping is **sandbox environment variable → stored Secret name**. The sandbox receives a placeholder as `ANTHROPIC_API_KEY`. Daytona substitutes it in the Claude Agent SDK's outbound HTTPS `x-api-key` header to `api.anthropic.com`, not bodies or query strings. The host allowlist does not restrict API actions or charges; use provider-side limits. See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope).
 
 ## Getting Started
 
@@ -49,52 +77,6 @@ When this example is run, the agent follows the following workflow:
 2. The coding agent is installed and launched inside the sandbox.
 3. User queries are passed to the agent, and the result is displayed to the user.
 4. When the script is terminated, the sandbox is deleted.
-
-## Alternative: inject the key as a Daytona Secret
-
-The quickstart passes the Anthropic key into the sandbox as a plain environment variable, so anything running inside the sandbox - including the agent itself - can read the raw key with `env`. [Daytona Secrets](https://www.daytona.io/docs/en/secrets/) keep the raw value out of the sandbox entirely: the environment variable holds only an opaque placeholder (`dtn_secret_<id>`), and Daytona's outbound proxy substitutes the real value into HTTPS request headers at egress - and only for requests to the hosts the Secret allows. An agent that dumps the environment or exfiltrates it never sees a usable key.
-
-The Secret-based flow uses `daytona.v0` from the `@daytona/sdk` version this guide pins and a one-time Secret setup:
-
-1. Create the Secret once for your organization - in the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets) or with a one-off script (save as `create-secret.ts` next to this guide's `.env` and run `npx tsx create-secret.ts`):
-
-   ```typescript
-   import { Daytona } from '@daytona/sdk'
-   import * as dotenv from 'dotenv'
-
-   dotenv.config()
-
-   async function main() {
-     const value = process.env.SANDBOX_ANTHROPIC_API_KEY
-     if (!value) throw new Error('SANDBOX_ANTHROPIC_API_KEY is not set')
-
-     const daytona = new Daytona()
-     await daytona.v0.secret.create({
-       name: 'anthropic-api-key',
-       value,
-       hosts: ['api.anthropic.com'], // the only host the real key may be sent to
-     })
-   }
-
-   main()
-   ```
-
-2. In `src/index.ts`, swap the `ANTHROPIC_API_KEY` env var for a `secrets:` mapping (environment variable name to Secret name):
-
-   ```diff
-    sandbox = await daytona.v0.create({
-      // Claude Code is memory intensive, so we use a medium snapshot
-      snapshot: 'daytona-medium', // This snapshot has 4GiB RAM and 2 vCPUs
-   -  envVars: {
-   -    ANTHROPIC_API_KEY: process.env.SANDBOX_ANTHROPIC_API_KEY,
-   -  },
-   +  secrets: {
-   +    ANTHROPIC_API_KEY: 'anthropic-api-key',
-   +  },
-    })
-   ```
-
-Inside the sandbox, `env` now shows `ANTHROPIC_API_KEY=dtn_secret_...`, yet the Claude Agent SDK still authenticates: it sends the key as the `x-api-key` HTTPS request header to `api.anthropic.com`, where the proxy swaps in the real value. Substitution happens only in HTTPS request headers toward allowed hosts - requests to any other host carry the harmless placeholder. See the [Secrets documentation](https://www.daytona.io/docs/en/secrets/) for the full substitution scope.
 
 ## Example Output
 
