@@ -6,6 +6,7 @@ import { Inspector, InspectorToggle, renderMap } from './Inspector'
 type Props = {
   status: string
   sandboxId?: string
+  secrets?: Record<string, string>
   envVars?: Record<string, string>
   labels?: Record<string, string>
   autoStopInterval?: number
@@ -14,6 +15,7 @@ type Props = {
 export function SandboxCard({
   status,
   sandboxId,
+  secrets,
   envVars,
   labels,
   autoStopInterval,
@@ -64,6 +66,7 @@ export function SandboxCard({
         <Inspector
           rows={[
             ['sandboxId', sandboxId],
+            ['secrets (names)', renderMap(secrets) ?? '(none)'],
             ['envVars', renderMap(envVars) ?? '(none)'],
             ['labels', renderMap(labels) ?? '(none)'],
             [

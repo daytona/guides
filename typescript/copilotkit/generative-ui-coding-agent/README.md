@@ -30,7 +30,24 @@ DAYTONA_API_KEY=your_daytona_key
 OPENAI_API_KEY=your_openai_key
 ```
 
-Install dependencies:
+These keys belong to the trusted host app: OpenAI runs the agent, and Daytona manages its sandboxes. Keep both on the host. Do not send them to the agent or attach them to a sandbox.
+
+### Prepare sandbox credentials before chatting
+
+Skip this step for tasks that do not need external credentials.
+
+1. Create a provider key with only the permissions and quota the task needs.
+2. Store it as a named Daytona Secret through the trusted Daytona dashboard or a separate trusted host workflow.
+3. Set an exact hostname allowlist. For Fireworks, name the secret `fireworks-api-key` and allow only `api.fireworks.ai`.
+4. Before the agent creates a sandbox, provide only the mapping `FIREWORKS_API_KEY` → `fireworks-api-key` in chat.
+
+Provisioning requires `manage:secrets`. Attaching existing secrets requires `write:sandboxes`, not `manage:secrets`; keep secret-management permissions out of the host runtime key. Sandbox writers can attach organization secrets, so restrict organization access and provider permissions.
+
+Never paste raw credentials into chat, tool arguments, commands, or files. Use `envVars` only for non-sensitive configuration such as `LOG_LEVEL`. Tool arguments stream into chat; UI redaction is not a credential boundary.
+
+Daytona mounts opaque placeholders, not raw values. The proxy substitutes them only in HTTPS headers sent to allowed hosts, including HTTP Basic authentication. It does not substitute body/query credentials, SSH, native database protocols, or local signing. Keep unsupported authentication in a separate trusted host workflow. Allowed-service usage and charges remain possible; an allowlist does not limit API operations.
+
+### Install dependencies
 
 ```bash
 npm install
@@ -54,7 +71,7 @@ The backend in `app/api/copilotkit/route.ts` exposes 11 tools to the `BuiltInAge
 
 | Tool | What it does | Daytona SDK call |
 |---|---|---|
-| `createSandbox({envVars?, labels?, autoStopInterval?})` | Create an ephemeral Daytona sandbox (auto-deletes on stop) with optional creation params | `daytona.v0.create({ public: true, ephemeral: true, envVars, labels, autoStopInterval })` |
+| `createSandbox({secrets?, envVars?, labels?, autoStopInterval?})` | Create an ephemeral sandbox with existing named secrets and non-sensitive configuration | `daytona.v0.create({ public: true, ephemeral: true, secrets, envVars, labels, autoStopInterval })` |
 | `runCommand({sandboxId, command, background?})` | Run a shell command; `background:true` is for fire-and-forget processes (test/build watchers, log followers). Dev servers should use `startWebServer` instead | `sandbox.process.executeCommand` / `executeSessionCommand(..., {runAsync:true})` |
 | `writeFile({sandboxId, path, content})` | Overwrite a file with the FULL new content | `sandbox.fs.uploadFile` |
 | `readFile({sandboxId, path})` | Read a file's text content | `sandbox.fs.downloadFile` |
@@ -66,17 +83,26 @@ The backend in `app/api/copilotkit/route.ts` exposes 11 tools to the `BuiltInAge
 | `startWebServer({sandboxId, command, port})` | Start a dev server in the background AND return its preview URL atomically. Polls the session logs for a ready signal (URL with the port, or a `ready / listening / listen / started / running / serving` phrase near the port) for up to 90 s. | `process.createSession` + `executeSessionCommand({runAsync:true})` + `getSessionCommandLogs` polling + `getPreviewLink` |
 | `getPreviewUrl({sandboxId, port})` | Public preview URL for an already-open port; fallback for when `startWebServer` isn't the right shape | `sandbox.getPreviewLink` |
 
-`createSandbox` creates an ephemeral sandbox (auto-deletes on stop, so chats don't leave stopped sandboxes accumulating in your Daytona account) and exposes the most commonly useful Daytona sandbox-creation params: `envVars`, `labels`, and `autoStopInterval` (idle-stop in minutes, default 15).
+`createSandbox` creates an ephemeral sandbox (auto-deletes on stop) and accepts optional `secrets`, `envVars`, `labels`, and `autoStopInterval` (idle-stop in minutes, default 15). For a Fireworks task, provision the secret first as described above, then ask the agent to create the sandbox with:
+
+```json
+{
+  "secrets": { "FIREWORKS_API_KEY": "fireworks-api-key" },
+  "envVars": { "LOG_LEVEL": "info" }
+}
+```
+
+The `secrets` map contains environment variable names and stored secret names, never credential values. Both maps are optional; tasks without credentials can still call `createSandbox({})`.
 
 Filesystem operations like `mkdir`, `mv`, `rm`, and `chmod` are intentionally left to `runCommand` since they only need success/fail, not structured output.
 
 ## How it works
 
-The system prompt tells the agent to call `createSandbox` once at session start, reuse the returned `sandboxId` across every subsequent tool call (creating a new one if the sandbox auto-deletes after a long pause), and work under `/home/daytona` by default. For web apps, it tells the agent to prefer Vite over the deprecated `create-react-app`, bind any dev server to `0.0.0.0` so the Daytona preview proxy can reach it, and hand it to `startWebServer` so the preview URL comes back in one shot.
+The system prompt tells the agent to request existing secret names before sandbox creation. If a secret is missing, the agent waits for the user to provision it through a trusted dashboard or host workflow. It never requests raw credentials. It then calls `createSandbox`, reuses the returned `sandboxId` across subsequent tool calls (creating a new one if the sandbox auto-deletes after a long pause), and works under `/home/daytona` by default. For web apps, it prefers Vite over the deprecated `create-react-app`, binds dev servers to `0.0.0.0`, and uses `startWebServer` to return the preview URL.
 
 On the React side, `app/page.tsx` registers `useRenderTool` per tool. Each renderer reads streaming `{ status, parameters, result }` and produces a card:
 
-- `createSandbox` → sandbox card with the new `sandboxId`, env vars, labels, and auto-stop interval
+- `createSandbox` → sandbox card with the new `sandboxId`, secret variable → stored-name mappings, redacted env-var values, labels, and auto-stop interval
 - `runCommand` → terminal card (dark, monospace) with command + stdout
 - `writeFile` / `readFile` → collapsible file card with `react-syntax-highlighter` (`vscDarkPlus`)
 - `listFiles` / `searchFiles` → file-list card with directory entries or matching paths

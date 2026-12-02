@@ -17,6 +17,12 @@ The user can ask you anything a developer might do at a terminal: build apps, de
 
 Work under /home/daytona by default. Reuse the same sandboxId across every tool call. The sandbox auto-deletes after a period of inactivity; if a tool call fails because the sandbox no longer exists, call createSandbox again and continue with the new sandboxId.
 
+Before calling createSandbox, identify any credentials the task needs. Ask only for existing Daytona Secret names and their sandbox environment variable names. If a secret is missing, tell the user to create it in the trusted Daytona dashboard or a separate trusted host workflow, then wait for its name before creating the sandbox. Never ask for or put raw credentials in chat, tool arguments, commands, or files. Never use sandbox tools to create or manage secrets.
+
+Attach credentials with createSandbox.secrets, mapping environment variable names to stored secret names, for example { FIREWORKS_API_KEY: "fireworks-api-key" }. Each secret must have an exact hostname allowlist; use only api.fireworks.ai for Fireworks. Use envVars only for non-sensitive configuration such as { LOG_LEVEL: "info" }. Keep the host app's OPENAI_API_KEY and DAYTONA_API_KEY on the host.
+
+Mounted variables contain opaque placeholders. Use them only in HTTPS authentication headers to allowed hosts; HTTP Basic auth is supported. Body/query credentials, SSH, native database protocols, and local signing are unsupported: use a separate trusted host workflow instead of requesting raw keys. Host allowlists do not prevent allowed-service usage or charges; request only the provider permissions and quota the task needs.
+
 When the user wants to see a running web app:
 
 1. Prefer a modern, maintained scaffolder. Vite is the safest default for React/TS/SPA work; use \`npm create vite@latest <name> -- --template react-ts --yes\` or similar. Avoid \`create-react-app\`; it is deprecated and has very slow first-compile times.
@@ -35,13 +41,19 @@ Reply to the user with one short sentence per turn. The tool cards in the chat c
 const createSandbox = defineTool({
   name: 'createSandbox',
   description:
-    'Create a fresh Daytona sandbox with public preview URLs enabled. Call ONCE at session start; reuse the returned sandboxId for every subsequent tool call. Optionally inject environment variables, labels, or change the auto-stop interval.',
+    'Create a fresh Daytona sandbox with public preview URLs enabled. Call ONCE after trusted provisioning of any required named Daytona Secrets; reuse the returned sandboxId. Never accept raw credentials in chat, tool arguments, commands, or files. Optionally attach existing secrets, set non-sensitive envVars or labels, or change the auto-stop interval.',
   parameters: z.object({
+    secrets: z
+      .record(z.string())
+      .optional()
+      .describe(
+        'Map sandbox environment variable names to existing Daytona Secret names, e.g. { FIREWORKS_API_KEY: "fireworks-api-key" }. Names only, never raw values. Before creation, ask the user to provision missing secrets in a trusted dashboard or host workflow with minimal provider permissions and exact hostname allowlists (Fireworks: api.fireworks.ai). Placeholders work only in HTTPS headers, not body/query credentials, SSH, native databases, or local signing.',
+      ),
     envVars: z
       .record(z.string())
       .optional()
       .describe(
-        'Environment variables to set inside the sandbox. Use this when the user provides API keys or other secrets the project needs.',
+        'Non-sensitive sandbox configuration only, e.g. { LOG_LEVEL: "info" }. Never include API keys, tokens, or passwords; use named Daytona Secrets instead.',
       ),
     labels: z.record(z.string()).optional().describe('Optional labels for organization-level sandbox tracking.'),
     autoStopInterval: z
@@ -51,10 +63,11 @@ const createSandbox = defineTool({
       .optional()
       .describe('Minutes of inactivity before the sandbox auto-stops. 0 disables, default 15.'),
   }),
-  execute: async ({ envVars, labels, autoStopInterval }) => {
+  execute: async ({ secrets, envVars, labels, autoStopInterval }) => {
     const sandbox = await daytona.v0.create({
       public: true,
       ephemeral: true,
+      secrets,
       envVars,
       labels,
       autoStopInterval,
