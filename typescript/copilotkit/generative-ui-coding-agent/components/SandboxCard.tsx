@@ -12,6 +12,12 @@ type Props = {
   autoStopInterval?: number
 }
 
+function renderRedactedMap(map: Record<string, string> | undefined): string | undefined {
+  if (!map) return undefined
+  const keys = Object.keys(map)
+  return keys.length ? keys.map((key) => `${key}=[redacted]`).join('\n') : undefined
+}
+
 export function SandboxCard({
   status,
   sandboxId,
@@ -66,8 +72,8 @@ export function SandboxCard({
         <Inspector
           rows={[
             ['sandboxId', sandboxId],
-            ['secrets (names)', renderMap(secrets) ?? '(none)'],
-            ['envVars', renderMap(envVars) ?? '(none)'],
+            ['secrets', renderRedactedMap(secrets) ?? '(none)'],
+            ['envVars', renderRedactedMap(envVars) ?? '(none)'],
             ['labels', renderMap(labels) ?? '(none)'],
             [
               'autoStopInterval',

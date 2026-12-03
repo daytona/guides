@@ -102,7 +102,7 @@ The system prompt tells the agent to request existing secret names before sandbo
 
 On the React side, `app/page.tsx` registers `useRenderTool` per tool. Each renderer reads streaming `{ status, parameters, result }` and produces a card:
 
-- `createSandbox` → sandbox card with the new `sandboxId`, secret variable → stored-name mappings, redacted env-var values, labels, and auto-stop interval
+- `createSandbox` → sandbox card with the new `sandboxId`, environment variable names, redacted `secrets` and `envVars` values, labels, and auto-stop interval
 - `runCommand` → terminal card (dark, monospace) with command + stdout
 - `writeFile` / `readFile` → collapsible file card with `react-syntax-highlighter` (`vscDarkPlus`)
 - `listFiles` / `searchFiles` → file-list card with directory entries or matching paths

@@ -135,13 +135,7 @@ export default function Page() {
           status={status}
           sandboxId={r?.sandboxId}
           secrets={parameters?.secrets}
-          envVars={
-            parameters?.envVars
-              ? Object.fromEntries(
-                  Object.keys(parameters.envVars).map((key) => [key, '[redacted]']),
-                )
-              : undefined
-          }
+          envVars={parameters?.envVars}
           labels={parameters?.labels}
           autoStopInterval={parameters?.autoStopInterval}
         />
