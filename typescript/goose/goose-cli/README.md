@@ -19,7 +19,7 @@ A headless coding agent powered by the open source [Goose](https://goose-docs.ai
 ## Recommended Setup: Daytona Secrets
 
 The unmodified source passes a raw OpenAI key into the sandbox. Apply this local adaptation before running it.
-This adaptation uses the `daytona.v0` API from `@daytona/sdk` 2.1.0.
+This adaptation targets the `daytona.v0` API available in `@daytona/sdk` 2.1.0. `package.json` declares `^2.1.0`, not an exact pin; a fresh install can select a newer compatible 2.x release. Check the resolved version before applying it.
 
 1. Install dependencies:
 
@@ -40,7 +40,7 @@ This adaptation uses the `daytona.v0` API from `@daytona/sdk` 2.1.0.
    Omitting hosts leaves the secret unrestricted.
 
    v0 secrets are organization-scoped. Provisioning requires `manage:secrets`.
-   The runtime Daytona key needs `write:sandboxes` to mount an existing secret, not `manage:secrets`.
+   The runtime Daytona key needs `write:sandboxes` to mount an existing secret and `delete:sandboxes` for cleanup, not `manage:secrets`.
 
 4. In `src/index.ts`, delete this entire startup validator:
 
@@ -90,7 +90,7 @@ Before the first turn, a Daytona-aware system prompt is sent via Goose's native 
 ## Credential Boundaries
 
 After the local adaptation, Goose receives a placeholder as `OPENAI_API_KEY`.
-Daytona substitutes the literal placeholder only in the outbound HTTPS `Authorization` header to `api.openai.com`, not bodies or query strings.
+This v0 adaptation substitutes the literal placeholder in the outbound HTTPS `Authorization` header to `api.openai.com`, not bodies or query strings.
 The host allowlist does not restrict API actions or charges; sandbox code can still use the allowed OpenAI service.
 Use provider-side permissions and spending limits. The secret name is not a permission boundary.
 See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets/#substitution-scope).

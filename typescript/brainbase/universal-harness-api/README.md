@@ -23,11 +23,11 @@ Daytona is the default sandbox provider for the Universal Harness API. This guid
 To run this example, you need to set the following environment variables:
 
 - `BRAINBASE_API_KEY`: Required to authenticate API requests. Get it from [app.brainbaselabs.com/api-keys](https://app.brainbaselabs.com/api-keys).
-- `BRAINBASE_BASE_URL`: Optional. Overrides the API base URL (defaults to `https://api.brainbaselabs.com`).
+- `BRAINBASE_BASE_URL`: Optional. Overrides the API base URL (defaults to `https://api.brainbaselabs.com`). Use only a trusted HTTPS endpoint.
 
 Create a `.env` file in the project directory with these variables.
 
-Keep `BRAINBASE_API_KEY` in this local client. It authenticates HTTPS requests to `api.brainbaselabs.com`; the default agent spec does not pass it into the sandbox. Only override `BRAINBASE_BASE_URL` with a trusted endpoint, because the client sends the bearer key there.
+Keep `BRAINBASE_API_KEY` in this local client. It authenticates HTTPS requests to `api.brainbaselabs.com`; the default agent spec does not pass it into the sandbox. Only override `BRAINBASE_BASE_URL` with a trusted HTTPS endpoint, because the client sends the bearer key there. Never use an HTTP override.
 
 ## Getting Started
 

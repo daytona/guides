@@ -31,12 +31,12 @@ This guide demonstrates how to serve [gpt-oss-20b](https://huggingface.co/openai
 - `DAYTONA_API_KEY`: Required by the host script for Daytona sandbox access. Get it from [Daytona Dashboard](https://app.daytona.io/dashboard/keys). Do not forward it into the sandbox.
 - The default public `openai/gpt-oss-20b` model needs no Hugging Face token. Leave `HF_TOKEN` out of `.env`.
 
-## Recommended: use a Daytona Secret for authenticated downloads
+## Unverified adaptation: authenticated downloads with a Daytona Secret
 
-Skip this section for public, unauthenticated downloads. If your model needs a Hugging Face read token, apply this local adaptation before starting the server. The checked-in script still forwards a raw `HF_TOKEN`.
+Skip this section for public, unauthenticated downloads. Authenticated Hugging Face downloads have not been tested with this adaptation. Validate the complete download for your model before relying on it. The checked-in script still forwards a raw `HF_TOKEN`.
 
 1. In the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets), create the organization-scoped secret `hf-token`. Set its value to your Hugging Face read token and allowed hosts to exactly `huggingface.co`. Omitting hosts leaves the secret unrestricted. The token's account must have access to gated models.
-2. Use `manage:secrets` for provisioning. The host's runtime Daytona key needs `write:sandboxes` to mount the existing secret, not `manage:secrets`.
+2. Use `manage:secrets` for provisioning. The host's runtime Daytona key needs `write:sandboxes` to mount the existing secret and `delete:sandboxes` for cleanup, not `manage:secrets`.
 3. In `serve_sglang.py`, delete this assignment:
 
    ```diff
@@ -65,11 +65,11 @@ Skip this section for public, unauthenticated downloads. If your model needs a H
    Keep the existing root `Daytona` import and parameter imports from `daytona.v0`. This guide pins `daytona[v0-sdk]==2.1.0`.
 5. Remove `HF_TOKEN` from `.env`, if present. There is no token startup validator to remove.
 
-The mapping is sandbox environment variable → stored secret name. `HF_TOKEN` contains a placeholder inside the sandbox. The proxy substitutes it only in HTTPS request headers sent to the allowed host.
+The mapping is sandbox environment variable → stored secret name. `HF_TOKEN` contains a placeholder inside the sandbox. This guide uses v0's HTTPS-header substitution to send the real token only to an allowed host.
 
-The ordinary configuration `HF_HUB_DISABLE_XET=1` disables the optional native Xet downloader. This selects the `huggingface_hub` HTTPS route that sends the token unchanged in the `Authorization` header to `huggingface.co`. Signed CDN redirect URLs authenticate separately; do not add CDN hosts merely because downloads redirect there.
+The non-sensitive setting `HF_HUB_DISABLE_XET=1` disables the optional native Xet downloader. The intended `huggingface_hub` HTTPS path sends the placeholder in the `Authorization` header to `huggingface.co`; the egress proxy substitutes the real token. This authenticated route and its redirect behavior remain unverified here. Start with only `huggingface.co` allowed. Do not add CDN hosts merely because a download redirects; first establish which host requires an authorization header.
 
-Secrets do not replace credentials used in request bodies, query strings, raw TCP, or local signing. An allowed host does not restrict API actions or token permissions. Use a least-privilege token; sandbox code can still make authenticated requests to that host. See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope).
+v0 Secrets do not replace credentials used in request bodies, query strings, raw TCP, or local signing. An allowed host does not restrict API actions or token permissions. Use a least-privilege token; sandbox code can still make authenticated requests to that host. See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope).
 
 
 ## Getting Started

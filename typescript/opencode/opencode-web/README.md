@@ -23,6 +23,28 @@ To run this example, you need to set the following environment variable:
 
 Create a `.env` file in the project directory with this variable.
 
+### Required for Browser Access: Use a Signed Preview URL
+
+The checked-in script creates a private sandbox but prints only `getPreviewLink(...).url`. That URL alone does not authenticate browser requests.
+
+Before `npm run start`, replace this line in `src/index.ts`:
+
+```typescript
+const opencodePreviewLink = await sandbox.getPreviewLink(OPENCODE_PORT)
+```
+
+with the pinned SDK 2.1.0 call:
+
+```typescript
+const opencodePreviewLink = await sandbox.getSignedPreviewUrl(OPENCODE_PORT, 900)
+```
+
+Keep the existing `replaceUrl` function using `.url`. Leave other preview calls unchanged, and keep the sandbox private.
+
+The signed URL grants browser access for 15 minutes without extra headers. Anyone holding it can operate OpenCode and execute sandbox commands. If you mount a paid-provider key below, they can spend it too. Treat the complete URL as a credential; keep it out of public logs and messages.
+
+URL expiry does not stop the sandbox or existing sessions. Stop and delete the sandbox after use. If you need a new link, generate one from the trusted host; do not set `public: true`.
+
 ### Optional Paid Provider: Mount a Named Secret
 
 OpenCode selects a free provider by default; it needs no personal model key. For a paid provider, mount a named Secret before startup instead of entering a raw key in the sandbox web interface.
@@ -43,9 +65,11 @@ For Anthropic:
 
 The checked-in source pins `@daytona/sdk` 2.1.0 and does not mount provider Secrets until you apply this edit. There is no provider-key startup validator to remove. Keep `DAYTONA_API_KEY` in the host's `.env`; do not add the Anthropic key there or in the sandbox. Model calls run in the sandbox's OpenCode server.
 
-Provisioning requires `manage:secrets`; mounting an existing organization-scoped secret requires `write:sandboxes`. OpenCode sends the placeholder in the HTTPS `x-api-key` header to `api.anthropic.com`. The allowlist does not restrict API actions or charges.
+Provisioning requires `manage:secrets`; mounting an existing organization-scoped secret requires `write:sandboxes`. The runtime key also needs `delete:sandboxes` for cleanup. OpenCode sends the placeholder in the HTTPS `x-api-key` header to `api.anthropic.com`. The allowlist does not restrict API actions or charges.
 
-For another provider, use its exact API hostname and confirm it sends the credential unchanged in HTTPS headers. Bodies, query strings, WebSocket messages, and local signing are unsupported. See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope).
+Anyone who can access the OpenCode web UI can spend the mounted Anthropic key. Keep the signed preview link private and do not set `public: true`. Delete the sandbox after use: Ctrl+C attempts cleanup; confirm deletion in the Daytona Dashboard after another exit path or failed cleanup.
+
+For another provider, use its exact API hostname and confirm it sends the credential unchanged in HTTPS headers. This guide uses v0; bodies, query strings, WebSocket messages, and local signing are unsupported. See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope).
 
 ## Getting Started
 
@@ -57,7 +81,7 @@ For another provider, use its exact API hostname and confirm it sends the creden
    npm install
    ```
 
-2. Run the example:
+2. Apply the signed-preview adaptation above and the paid-provider adaptation if needed. Then run the example:
 
    ```bash
    npm run start
@@ -67,12 +91,12 @@ For another provider, use its exact API hostname and confirm it sends the creden
 
 When this example is run, the agent follows the following workflow:
 
-1. A new Daytona sandbox is created.
+1. A new private Daytona sandbox is created.
 2. OpenCode AI is installed inside the sandbox.
 3. A [custom agent](https://opencode.ai/docs/agents/) is configured with Daytona-specific instructions.
 4. The [OpenCode web server](https://opencode.ai/docs/cli/#web) starts inside the sandbox.
-5. You can interact with the agent through the web interface.
-6. When the script is terminated, the sandbox is deleted.
+5. After the local adaptation, open the short-lived signed URL to interact with the web interface.
+6. Ctrl+C attempts sandbox deletion. If the process exits another way or cleanup fails, delete the sandbox from the Daytona Dashboard.
 
 ## Example Output
 
@@ -88,10 +112,10 @@ Press Ctrl+C to stop.
 █░░█ █░░█ █▀▀▀ █░░█ █░░░ █░░█ █░░█ █▀▀▀
 ▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀  ▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀
 
-  Web interface:      https://3000-1e0f775c-c01b-40e7-8c64-062fd3dadd75.proxy.daytona.works/
+  Web interface:      <signed-preview-url>
 ```
 
-Open the provided URL in your browser to interact with the OpenCode agent and start building applications within the sandbox.
+After the signed-preview adaptation, open the printed URL within 15 minutes. Treat it as a credential and delete the sandbox after use.
 
 ## License
 

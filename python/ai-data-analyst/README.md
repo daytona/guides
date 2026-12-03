@@ -51,7 +51,14 @@ Keep `DAYTONA_API_KEY` and your selected provider key on the host. Both LiteLLM 
 
    ```bash
    python3.10 -m venv venv  
-   source venv/bin/activate  # On Windows: venv\Scripts\activate
+   source venv/bin/activate  # macOS/Linux
+   ```
+
+   On PowerShell, create and activate the environment with:
+
+   ```powershell
+   py -3.10 -m venv venv
+   .\venv\Scripts\Activate.ps1
    ```
 
 2. Install dependencies:
@@ -67,7 +74,13 @@ Keep `DAYTONA_API_KEY` and your selected provider key on the host. Both LiteLLM 
    python ai_data_analyst.py
    ```
 
-   On PowerShell, set `$env:DAYTONA_API_KEY` and your chosen provider's key, such as `$env:ANTHROPIC_API_KEY`, before running.
+   On PowerShell, prompt for the host credentials without echoing them or putting values in shell history. This block uses the default Anthropic provider; substitute your selected provider's variable when changing models:
+
+   ```powershell
+   $env:DAYTONA_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Daytona API key' -AsSecureString)).Password
+   $env:ANTHROPIC_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Anthropic API key' -AsSecureString)).Password
+   python ai_data_analyst.py
+   ```
 
 ## How It Works
 

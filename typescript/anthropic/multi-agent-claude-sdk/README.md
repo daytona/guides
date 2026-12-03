@@ -9,7 +9,7 @@ This example demonstrates a **two-agent system** where:
 
 The Project Manager receives user requests, breaks them down into tasks, delegates coding work to the Developer Agent, reviews the outputs, and communicates results back to the user. This creates a hierarchical agent architecture where high-level planning is separated from low-level code execution.
 
-> The checked-in example forwards a raw Developer Agent key and falls back to the host's Project Manager key. Apply the recommended local adaptation below before running it.
+> The checked-in example forwards a raw Developer Agent key and falls back to the host's Project Manager key. Apply the required local credential adaptation below before running it.
 
 ## Features
 
@@ -24,7 +24,7 @@ The Project Manager receives user requests, breaks them down into tasks, delegat
 
 - **Node.js:** Version 22.15 or higher is required
 
-## Recommended: configure a Daytona Secret
+## Required before running: configure a Daytona Secret
 
 Copy `.env.example` to `.env`. Keep real credentials for the host's Daytona client and Project Manager Agent:
 
@@ -37,7 +37,7 @@ Get these from the [Daytona Dashboard](https://app.daytona.io/dashboard/keys) an
 
 In the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets), create an organization-scoped Secret named `anthropic-api-key` for the sandbox Developer Agent. Store its Anthropic key as the value. Use the organization that will own the sandbox, and set allowed hosts to exactly `api.anthropic.com`. Omitting hosts leaves the Secret unrestricted.
 
-Provisioning requires `manage:secrets`. The runtime Daytona key needs `write:sandboxes` to mount an existing Secret, not `manage:secrets`.
+Provisioning requires `manage:secrets`. The runtime Daytona key needs `write:sandboxes` to mount an existing Secret and `delete:sandboxes` for cleanup, not `manage:secrets`.
 
 **Apply these local edits before running the checked-in example.** Its pinned `@daytona/sdk` 2.1.0 uses `daytona.v0`.
 
@@ -62,7 +62,7 @@ const sandbox = await daytona.v0.create({
 
 Keep both existing startup checks: `DAYTONA_API_KEY` and `ANTHROPIC_API_KEY`. The Project Manager's Anthropic client runs locally and still needs a real key. Do not replace it with a sandbox placeholder.
 
-The mapping is **sandbox environment variable → stored Secret name**. The Developer Agent receives a placeholder as `ANTHROPIC_API_KEY`. Daytona substitutes it in the Claude Agent SDK's outbound HTTPS `x-api-key` header to `api.anthropic.com`, not bodies or query strings. The host allowlist does not restrict API actions or charges; use provider-side limits. See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope).
+The mapping is **sandbox environment variable → stored Secret name**. The Developer Agent receives a placeholder as `ANTHROPIC_API_KEY`. This v0 flow substitutes it in the Claude Agent SDK's outbound HTTPS `x-api-key` header to `api.anthropic.com`, not bodies or query strings. The host allowlist does not restrict API actions or charges; use provider-side limits. See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope).
 
 ## Getting Started
 
@@ -104,7 +104,7 @@ The two-agent system follows this workflow:
    - Can delegate additional tasks if necessary
 
 5. **Cleanup:**
-   - When the script is terminated, the sandbox is automatically deleted
+   - Ctrl+C at the interactive prompt attempts sandbox deletion. After another exit path or failed cleanup, delete it from the Daytona Dashboard.
 
 ## Architecture
 

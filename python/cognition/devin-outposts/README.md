@@ -191,8 +191,8 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the component and lifecyc
 | `STATE_DIR` | No | Stores the watch cursor and generated acceptor ID. Default is `~/.devin-outposts-orchestrator`. |
 | `WORKDIR` | No | Linux sandbox working directory for repo clones and the remote launch. Default is `/home/daytona/workspace`. |
 | `REPOS` | No | Comma-separated clone URLs for optional pre-clone into `WORKDIR`. See repo handling below. |
-| `GIT_USERNAME` | No | Optional username for private repos cloned from `REPOS`. |
-| `GIT_TOKEN` | No | Optional token sent to the sandbox Git clone operation for private repos in `REPOS`. |
+| `GIT_USERNAME` | With `GIT_TOKEN` | Required alongside the token for authenticated `REPOS` clones. |
+| `GIT_TOKEN` | No | Optional token sent to the sandbox Git clone operation for private repos in `REPOS`; also set `GIT_USERNAME`. |
 | `DEVIN_CHROME_PATH` | No | Browser path inside Linux sandboxes. Default is `/usr/bin/chromium`. |
 | `WINDOWS_WORKDIR` | No | Windows sandbox working directory. Default is `C:\repos`. |
 | `DEVIN_WINDOWS_CHROME_PATH` | No | Browser path inside Windows sandboxes. Default is `C:\Program Files\Google\Chrome\Application\chrome.exe`. |
@@ -231,7 +231,7 @@ GIT_USERNAME=replace-with-git-username
 GIT_TOKEN=replace-with-git-token
 ```
 
-When `REPOS` is configured, the orchestrator creates `WORKDIR` and clones those URLs with `sandbox.git.clone()` before starting the worker. `GIT_TOKEN` starts on the host, but the SDK sends it as the clone request's password to the sandbox toolbox. It is not host-only. Use a repository-scoped, short-lived read token, and keep credentials out of `REPOS` URLs.
+When `REPOS` is configured, the orchestrator creates `WORKDIR` and clones those URLs with `sandbox.git.clone()` before starting the worker. For authenticated clones, set both `GIT_USERNAME` and `GIT_TOKEN`; the toolbox enables clone authentication only when both fields are provided. `GIT_TOKEN` starts on the host, but the SDK sends it as the clone request's password to the sandbox toolbox. It is not host-only. Use a repository-scoped, short-lived read token, and keep credentials out of `REPOS` URLs.
 
 Mounting a named Daytona Secret alone does not change this implementation. The proxy does not substitute placeholders in the toolbox request body, and SSH authentication is outside HTTPS header substitution.
 

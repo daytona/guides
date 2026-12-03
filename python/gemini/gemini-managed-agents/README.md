@@ -13,9 +13,9 @@ Your application creates interactions with your Gemini API key (`run_agent.py`).
 
 ### Worker credential limits
 
-Daytona [Secrets](https://www.daytona.io/docs/en/secrets#substitution-scope) are not a drop-in replacement for this worker's credentials. The pinned `gemini-api` v0.4.6 authenticates its interaction stream over WSS. Active lease tokens also appear in HTTPS heartbeat request bodies and worker arguments. HTTPS header substitution does not cover this complete protocol.
+Compatibility with Daytona [Secrets](https://www.daytona.io/docs/en/secrets#substitution-scope) is unverified for the pinned `gemini-api` v0.4.6 worker. v0 can substitute HTTPS headers during a WebSocket handshake, but it does not rewrite messages after the upgrade. Per-interaction mode also passes the lease token as a `--lease-token` process argument. A named Secret mount alone does not validate this complete flow.
 
-Prefer per-interaction mode for untrusted tasks: keep `GEMINI_ENVIRONMENT_KEY` on the poller host and pass only the interaction's short-lived lease token. Sandbox code can still read that token. Keep `GEMINI_API_KEY` and `DAYTONA_API_KEY` on the host in either mode; do not replace worker credentials with Secret placeholders.
+Prefer per-interaction mode for untrusted tasks: keep `GEMINI_ENVIRONMENT_KEY` on the poller host and pass only the interaction's short-lived lease token. Sandbox code can still read that token. Keep `GEMINI_API_KEY` and `DAYTONA_API_KEY` on the host in either mode. Retain the reference credential flow unless you validate the complete worker lifecycle with Secrets; this is an unverified integration, not a confirmed Daytona limitation.
 
 
 ## Prerequisites

@@ -37,10 +37,10 @@ A coding agent powered by [AWS Kiro's CLI](https://kiro.dev/docs/cli/) running i
 This example uses device authorization and a cached login, not an API-key environment variable.
 Kiro writes login credentials to `~/.local/share/kiro-cli/data.sqlite3` inside the sandbox.
 Agent commands can access this authenticated environment, including the cached credentials.
-Cleanup attempts to delete the sandbox on exit. If cleanup fails, delete it from the Daytona Dashboard.
+The script attempts sandbox deletion on Ctrl+C or a caught error. SIGTERM, terminal hangup, or Ctrl+D at `User:` can leave it running. After another exit path or failed cleanup, delete the sandbox from the Daytona Dashboard.
 Do not snapshot or export an authenticated home directory.
 
-[Daytona Secrets](https://www.daytona.io/docs/en/secrets/#substitution-scope) only substitute literal placeholders in outbound HTTPS request headers.
+This guide uses v0 [Secrets](https://www.daytona.io/docs/en/secrets/#substitution-scope), which substitute literal placeholders in outbound HTTPS request headers.
 They do not replace device authorization or resolve credentials in local files, request bodies, or local signing operations.
 Do not replace Kiro's cached tokens with placeholders.
 
@@ -67,7 +67,7 @@ Two phases follow this pattern:
 - **Login** (`kiro-cli login --use-device-flow`, interactive) bridges your local stdin into the sandbox PTY in raw mode so you can pick a provider and complete sign-in. Kiro prints a URL and a one-time code; you approve in your own browser while the sandbox-side CLI polls AWS until it succeeds. `kiro-cli whoami` is the source of truth for success.
 - **Turns** (`kiro-cli chat --no-interactive --trust-all-tools "<prompt>"`, headless) stream Kiro's output back live and end when Kiro exits. No keyboard bridge. Every turn after the first adds `--resume`, which continues the most recent conversation from the working directory, so context carries across prompts.
 
-Kiro persists both the login and the conversation inside the sandbox, so login is one-time and later turns remember earlier ones. When you exit, the sandbox and everything stored inside it are deleted automatically.
+Kiro persists both the login and the conversation inside the sandbox, so login is one-time and later turns remember earlier ones. Use Ctrl+C to trigger deletion. Confirm deletion in the Daytona Dashboard if cleanup fails or you terminate the process another way.
 
 ## Example Output
 

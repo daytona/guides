@@ -33,7 +33,7 @@ Keep `DAYTONA_API_KEY` in the host's `.env`. The unmodified host aliases `ANCHOR
 The checked-in `agentTask` helper opens a CDP connection whose URL contains the API key. Daytona Secrets cannot substitute query parameters. Use Anchor's direct HTTPS task API instead when you do not need sandbox-side Playwright or CDP.
 
 1. In the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets), create the organization Secret `anchor-api-key` with your Anchor key. Set allowed hosts to exactly `api.anchorbrowser.io`. Omitting hosts leaves it unrestricted.
-2. Keep only `DAYTONA_API_KEY` in the runtime `.env`; remove `ANCHOR_API_KEY`. Provisioning requires `manage:secrets`; mounting the existing Secret requires `write:sandboxes`.
+2. Keep only `DAYTONA_API_KEY` in the runtime `.env`; remove `ANCHOR_API_KEY`. Provisioning requires `manage:secrets`; mounting the existing Secret requires `write:sandboxes`. The runtime key also needs `delete:sandboxes` for cleanup.
 3. In `src/index.ts`, delete `const anchorApiKey = requireEnv('ANCHOR_API_KEY')`. Keep the Daytona key validation. Replace sandbox creation with:
 
    ```typescript
@@ -72,7 +72,7 @@ The checked-in `agentTask` helper opens a CDP connection whose URL contains the 
 
 These are local adaptations; the checked-in executable has not changed. The sandbox receives a placeholder, and Daytona substitutes it in Anchor's `anchor-api-key` HTTPS header. The allowlist limits the destination, not browser actions or charges authorized by the key. See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope).
 
-For direct CDP or Playwright, retain the unmodified raw-key path and set both host variables in `.env`. Sandbox code can read that Anchor key. Do not replace it with a Secret placeholder.
+For direct CDP or Playwright, retain the unmodified raw-key path. In the host's `.env`, set `ANCHOR_API_KEY` alongside `DAYTONA_API_KEY`; do not add `ANCHORBROWSER_API_KEY`. The host creates that sandbox alias itself. Sandbox code can read the raw Anchor key. Do not replace it with a Secret placeholder.
 
 ## Getting Started
 

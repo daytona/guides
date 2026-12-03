@@ -48,7 +48,7 @@ Copy `.env.example` to `.env` and fill in the host credentials and configuration
 |---|---|---|
 | `DAYTONA_API_KEY` | yes | Get one from the [Daytona Dashboard](https://app.daytona.io/dashboard/keys) |
 | `ANTHROPIC_API_KEY` | yes | For this agent's default model, `anthropic/claude-sonnet-4-6`. Required only if you don't override `MODEL`. (Flue itself has no default; our `bug-fix.ts` picks one.) |
-| `GITHUB_TOKEN` | no | After the adaptation below, store the PAT as `github-token` in Daytona Secrets instead of runtime `.env` |
+| `GITHUB_TOKEN` | yes, unmodified source | Required at startup. Remove it only after applying the Secret adaptation below. |
 | `MODEL` | no | Override this agent's default. Any `provider/model-id` recognized by [`@mariozechner/pi-ai`](https://www.npmjs.com/package/@mariozechner/pi-ai). Examples: `anthropic/claude-opus-4-7`, `openai/gpt-5.5` |
 | `DEMO_REPO` | no¹ | Default target fork in `<owner>/<repo>` form (e.g. `your-username/your-fork`). Used when the webhook payload omits `repo` |
 | `DEMO_ISSUE` | no¹ | Default issue number (e.g. `284`). Used when the webhook payload omits `issueNumber` |
@@ -85,11 +85,11 @@ Apply these local edits **before starting the example**. The checked-in source s
 
 5. Remove `GITHUB_TOKEN` from `.env`. Keep `DAYTONA_API_KEY` and the selected model's key, such as `ANTHROPIC_API_KEY`, on the host. Keep `requireEnv` for the remaining checks and keep `gh auth setup-git`.
 
-This example pins `@daytona/sdk` 2.1.0. The `secrets` mapping is **sandbox environment variable → stored secret name**, not a raw value. Creating secrets requires `manage:secrets`; the runtime key needs `write:sandboxes` to mount an existing secret.
+This example pins `@daytona/sdk` 2.1.0. The `secrets` mapping is **sandbox environment variable → stored secret name**, not a raw value. Creating secrets requires `manage:secrets`; the runtime key needs `write:sandboxes` to mount an existing secret and `delete:sandboxes` for cleanup.
 
-`gh` sends `GH_TOKEN` in HTTPS `Authorization` headers to `api.github.com`. Git over HTTPS uses Basic credentials to `github.com`; Daytona decodes Basic authentication before substituting the placeholder. Keep HTTPS remotes: this does not cover git over SSH.
+`gh` sends `GH_TOKEN` in HTTPS `Authorization` headers to `api.github.com`. Git over HTTPS uses Basic credentials to `github.com`; the v0 proxy decodes Basic authentication before substituting the placeholder, then re-encodes it. Keep `gh auth setup-git` and HTTPS remotes: this does not cover git over SSH.
 
-The sandbox receives a placeholder, not the PAT, but can still perform any GitHub actions that PAT permits. The host allowlist does not restrict repository actions. Substitution does not cover bodies, query strings, or local signing. See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope) and [HTTP Basic Auth](https://www.daytona.io/docs/en/secrets#http-basic-auth). Revoke the PAT when you finish the demo.
+The sandbox receives a placeholder, not the PAT, but can still perform any GitHub actions that PAT permits. The host allowlist does not restrict repository actions. This guide uses v0's HTTPS-header substitution, not body or query-string substitution; it cannot perform local signing. See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope) and [HTTP Basic Auth](https://www.daytona.io/docs/en/secrets#http-basic-auth). Revoke the PAT when you finish the demo.
 
 ## Getting Started
 

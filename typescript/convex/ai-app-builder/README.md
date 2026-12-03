@@ -95,7 +95,7 @@ ai-app-builder/
 
 This is a development example: its Convex functions are unauthenticated, and anyone with your deployment URL could trigger LLM generations and sandbox usage on your keys. Run it against a local/dev deployment. Before deploying anything like this publicly, add authentication in the Convex functions and scope sandboxes per user with the component's `userKey` (see the [component's authorization docs](https://github.com/daytona/integrations/tree/main/packages/convex#authorization)).
 
-Signed preview URLs grant access without an API key until they expire. Restrict who can read the app rows containing them.
+Signed preview URLs grant access without an API key for 24 hours (`expiresInSeconds: 60 * 60 * 24` in `convex/builder.ts`). Restrict who can read the app rows containing them. Deleting the sandbox ends access sooner.
 
 ## Sandbox lifecycle & cost notes
 

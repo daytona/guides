@@ -31,7 +31,7 @@ A headless coding agent powered by the [Gemini CLI](https://geminicli.com/) runn
 
 3. In the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets), create the organization Secret `gemini-api-key` with your Gemini key. Set allowed hosts to exactly `generativelanguage.googleapis.com`. Omitting hosts leaves the Secret unrestricted.
 
-   Provisioning requires `manage:secrets`. The runtime Daytona key needs `write:sandboxes` to mount an existing Secret, not `manage:secrets`.
+   Provisioning requires `manage:secrets`. The runtime Daytona key needs `write:sandboxes` to mount an existing Secret and `delete:sandboxes` for cleanup, not `manage:secrets`.
 
 4. Apply these local edits **before running**. The checked-in executable still passes a raw key and validates it at startup.
 
@@ -56,7 +56,7 @@ A headless coding agent powered by the [Gemini CLI](https://geminicli.com/) runn
 
    The mapping is **sandbox environment variable → stored Secret name**. Workspace trust is ordinary configuration, not a credential.
 
-The CLI receives a placeholder as `GEMINI_API_KEY`. Daytona substitutes it in the outbound HTTPS `x-goog-api-key` header to `generativelanguage.googleapis.com`. It does not substitute bodies or `key=` query parameters. Sandbox code can still call the allowed Gemini service and incur charges; the host allowlist does not restrict API actions. Keep `DAYTONA_API_KEY` on the host. See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope).
+The CLI receives a placeholder as `GEMINI_API_KEY`. This guide's v0 flow substitutes it in the outbound HTTPS `x-goog-api-key` header to `generativelanguage.googleapis.com`, not bodies or `key=` query parameters. Sandbox code can still call the allowed Gemini service and incur charges; the host allowlist does not restrict API actions. Keep `DAYTONA_API_KEY` on the host. See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope).
 
 ## Run
 

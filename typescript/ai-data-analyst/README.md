@@ -46,7 +46,13 @@ Keep both credentials on the host. The OpenAI client generates code and summariz
    npm run start
    ```
 
-   On PowerShell, set `$env:DAYTONA_API_KEY` and `$env:OPENAI_API_KEY` before running. The script does not load `.env` itself.
+   The script does not load `.env` itself. On PowerShell, prompt for the host credentials without echoing them or putting values in shell history:
+
+   ```powershell
+   $env:DAYTONA_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Daytona API key' -AsSecureString)).Password
+   $env:OPENAI_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'OpenAI API key' -AsSecureString)).Password
+   npm run start
+   ```
 
 ## How It Works
 

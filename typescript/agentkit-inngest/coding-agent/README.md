@@ -55,24 +55,15 @@ Before proceeding with either Local or Docker setup, complete the following step
 
 ### 2. Docker Setup
 
-1. Before building, create a local `.dockerignore`:
+The checked-in [`.dockerignore`](.dockerignore) excludes `.env`, `.env.*`, and `node_modules`, while retaining `.env.example`. Keep these exclusions: the Dockerfile's `COPY . .` would otherwise put credentials in image layers.
 
-   ```text
-   .env
-   .env.*
-   !.env.example
-   node_modules
-   ```
-
-   The Dockerfile copies the build context into the image. Excluding `.env` keeps credentials out of image layers.
-
-2. Build the Docker image:
+1. Build the Docker image:
 
    ```bash
    docker buildx build . -t coding-agent
    ```
 
-3. Pass the keys at runtime to the container running AgentKit, not to the Daytona sandbox:
+2. Pass the keys at runtime to the container running AgentKit, not to the Daytona sandbox:
 
    ```bash
    docker run --rm -it --env-file .env coding-agent

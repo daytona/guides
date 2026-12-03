@@ -33,7 +33,7 @@ The example pins `@daytona/sdk` 2.1.0, which exposes sandbox creation through `d
    Omitting hosts leaves the secret unrestricted.
 
    v0 secrets are organization-scoped. Provisioning requires `manage:secrets`.
-   The runtime Daytona key needs `write:sandboxes` to mount an existing secret, not `manage:secrets`.
+   The runtime Daytona key needs `write:sandboxes` to mount an existing secret and `delete:sandboxes` for cleanup, not `manage:secrets`.
 
 4. In `src/index.ts`, delete the `// Check for Amp API key` comment and this entire startup validator:
 
@@ -101,7 +101,7 @@ User:
 - Secure, isolated execution in Daytona sandboxes
 - Amp CLI with streaming JSON output for real-time updates
 - Thread-based session continuity across multiple turns
-- Automatic cleanup on exit
+- Sandbox deletion on Ctrl+C or a caught error; confirm deletion in the Daytona Dashboard after another exit path or failed cleanup
 
 ## How It Works
 

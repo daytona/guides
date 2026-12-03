@@ -20,7 +20,7 @@ This example runs [OpenClaw](https://openclaw.ai/), a general purpose AI assista
 
 Keep `DAYTONA_API_KEY` on the host. Copy `.env.example` to `.env` and add your key from the [Daytona Dashboard](https://app.daytona.io/dashboard/keys).
 
-The optional `.env.sandbox` file is loaded into the sandbox. Keep only non-sensitive configuration there after the adaptation below. Do not add provider keys to that file.
+The optional `.env.sandbox` file is loaded into the sandbox. The [template](.env.sandbox.example) contains only comments; copy it only if you need non-sensitive configuration. Do not add provider keys to that file.
 
 ### Recommended: Mount the Provider Key as a Daytona Secret
 
@@ -42,11 +42,11 @@ Apply this local adaptation **before running the example**. The checked-in sourc
 
 4. Remove `ANTHROPIC_API_KEY` from `.env.sandbox`, if present. The file is optional and needs no placeholder value. There is no provider-key startup validator to remove.
 
-This example pins `@daytona/sdk` 2.1.0. The mapping is **sandbox environment variable → stored secret name**. Provisioning requires `manage:secrets`; mounting an existing organization-scoped secret requires `write:sandboxes`.
+This example pins `@daytona/sdk` 2.1.0. The mapping is **sandbox environment variable → stored secret name**. Provisioning requires `manage:secrets`; mounting an existing organization-scoped secret requires `write:sandboxes`. The runtime key also needs `delete:sandboxes` for startup-failure cleanup and when persistence is disabled.
 
 OpenClaw receives a placeholder and sends it in the HTTPS `x-api-key` header to `api.anthropic.com`. Daytona substitutes the real key there. The sandbox can still make API calls and incur charges; the allowlist does not restrict provider actions.
 
-For another provider, confirm it sends the unchanged credential in HTTPS headers, then provision a separate secret with its exact API hostname. Substitution does not cover bodies, query strings, WebSocket messages, or local signing. See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope).
+For another provider, confirm it sends the unchanged credential in HTTPS headers, then provision a separate secret with its exact API hostname. This guide uses v0; substitution does not cover bodies, query strings, WebSocket messages, or local signing. See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope).
 
 Keep the generated gateway token unchanged. OpenClaw verifies this inbound credential locally; an outbound Secret placeholder cannot replace it. Telegram bot tokens in URL paths and WhatsApp QR/session credentials are also outside this header-based flow.
 
