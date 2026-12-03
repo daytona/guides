@@ -6,14 +6,22 @@ import { Inspector, InspectorToggle, renderMap } from './Inspector'
 type Props = {
   status: string
   sandboxId?: string
+  secrets?: Record<string, string>
   envVars?: Record<string, string>
   labels?: Record<string, string>
   autoStopInterval?: number
 }
 
+function renderRedactedMap(map: Record<string, string> | undefined): string | undefined {
+  if (!map) return undefined
+  const keys = Object.keys(map)
+  return keys.length ? keys.map((key) => `${key}=[redacted]`).join('\n') : undefined
+}
+
 export function SandboxCard({
   status,
   sandboxId,
+  secrets,
   envVars,
   labels,
   autoStopInterval,
@@ -64,7 +72,8 @@ export function SandboxCard({
         <Inspector
           rows={[
             ['sandboxId', sandboxId],
-            ['envVars', renderMap(envVars) ?? '(none)'],
+            ['secrets', renderRedactedMap(secrets) ?? '(none)'],
+            ['envVars', renderRedactedMap(envVars) ?? '(none)'],
             ['labels', renderMap(labels) ?? '(none)'],
             [
               'autoStopInterval',

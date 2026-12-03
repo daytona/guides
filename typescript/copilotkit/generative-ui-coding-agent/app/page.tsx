@@ -25,6 +25,7 @@ function parseResult<T>(result: unknown): T | undefined {
 }
 
 const createSandboxParams = z.object({
+  secrets: z.record(z.string()).optional(),
   envVars: z.record(z.string()).optional(),
   labels: z.record(z.string()).optional(),
   autoStopInterval: z.number().optional(),
@@ -133,13 +134,8 @@ export default function Page() {
         <SandboxCard
           status={status}
           sandboxId={r?.sandboxId}
-          envVars={
-            parameters?.envVars
-              ? Object.fromEntries(
-                  Object.keys(parameters.envVars).map((key) => [key, '[redacted]']),
-                )
-              : undefined
-          }
+          secrets={parameters?.secrets}
+          envVars={parameters?.envVars}
           labels={parameters?.labels}
           autoStopInterval={parameters?.autoStopInterval}
         />
