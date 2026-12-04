@@ -26,6 +26,10 @@ The browser runs on Notte, not inside the sandbox, so the sandbox never installs
 - `DAYTONA_API_URL`: Ignored by the SDK 2.x setup; use the SDK 0.x package and corresponding code if you need a custom API endpoint.
 - `NOTTE_API_KEY`: Required for Notte browser sessions. Get it from [Notte Console](https://console.notte.cc)
 
+Keep both API keys in the host's `.env`. The Notte SDK and CLI run on your machine; neither key is uploaded to the app sandbox. Do not add `NOTTE_API_KEY` to sandbox environment variables.
+
+The signed preview URL is a separate, one-hour bearer credential shared with the Notte browser. The CLI command log includes that URL, so protect logs and browser recordings that contain it. Daytona [Secrets](https://www.daytona.io/docs/en/secrets#substitution-scope) substitute outbound HTTPS headers; they do not replace the inbound preview token embedded in this URL.
+
 ## Getting Started
 
 1. Create and activate a virtual environment:

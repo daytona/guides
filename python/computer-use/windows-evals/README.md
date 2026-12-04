@@ -38,6 +38,8 @@ Environment variables:
 - `ANTHROPIC_API_KEY`: only for `harness.py --agent claude`.
 - `OPENAI_API_KEY`: only for `harness.py --agent codex`.
 
+Keep these credentials on the host. Claude Code, Codex CLI, and the Daytona MCP server run locally; the agent CLIs use MCP for remote GUI actions. The Codex harness maps the host's `OPENAI_API_KEY` to `CODEX_API_KEY` locally. Sandbox creation passes no provider credentials, so do not add them to sandbox environment variables or snapshots. Keep real account sessions and credentials off the evaluation desktop.
+
 ## Workflow
 
 1. Build the reusable eval snapshot once:

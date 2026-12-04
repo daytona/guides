@@ -21,6 +21,14 @@ cp .env.example .env
 # Then fill in the values.
 ```
 
+### Credential boundaries
+
+Keep `DAYTONA_API_KEY` and the application's `ANTHROPIC_API_KEY` on their respective hosts. The orchestrator also needs the real `ANTHROPIC_ENVIRONMENT_KEY` for its own work-queue calls. The current reference passes that environment key into the sandbox runner, where sandbox code can read it. Use separate Anthropic environments for separate tenants.
+
+The runner uses HTTPS Bearer authentication, but named [Daytona Secrets](https://www.daytona.io/docs/en/secrets#substitution-scope) compatibility has not been verified across the worker's proxy, event-stream, and skill-download paths. This is an unverified integration, not a confirmed unsupported transport. Do not replace the environment key with a stored Secret name: names resolve only through the sandbox's `secrets` creation parameter. Keep the reference's credential flow unless you validate the complete worker lifecycle.
+
+Keep `ANTHROPIC_WEBHOOK_SECRET` on the webhook receiver host. The receiver uses it to verify incoming signatures locally; outbound HTTPS header substitution cannot perform that verification. Web and MCP tools execute on Anthropic's side, so their vault credentials do not belong in the Daytona sandbox.
+
 ## Build the default snapshot
 
 ```

@@ -32,7 +32,7 @@ A moving average is the mean of every `window` consecutive values, a common way 
 - `ANTHROPIC_API_KEY`: Required for the default model. Get it from [Anthropic Console](https://console.anthropic.com/).
 - `MODEL` (optional): Model in `provider:model` format. Defaults to `anthropic:claude-sonnet-5`.
 
-Copy `.env.example` to `.env` and fill in your keys. Your API keys stay on your machine: the agent calls the model from your application, and only the generated code runs in Daytona. Nothing from your machine's environment, including the keys in `.env`, reaches the sandbox.
+Copy `.env.example` to `.env` and fill in your keys. Keep both keys in the application process: Pydantic AI calls the model there, and this example does not forward host environment variables to Daytona. Do not copy keys into workspace files, prompts, or the native backend's `env` setting. Sandbox commands can read `env`; the pytest task needs no sandbox credentials.
 
 ## Getting Started
 

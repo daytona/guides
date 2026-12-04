@@ -46,6 +46,8 @@ This template demonstrates how to build an AI coding assistant that can work wit
    OPENAI_API_KEY="your-openai-api-key-here"
    ```
 
+   Keep these credentials in the host-side `.env`. Mastra calls the model on the host; Daytona runs the tools. Do not copy keys into prompts, sandbox `envVars`, or command `envs`: those values enter the sandbox and can appear in tool logs. Sandbox Secret placeholders cannot authenticate Mastra's host-side requests.
+
 3. **Start the development server:**
 
    ```bash

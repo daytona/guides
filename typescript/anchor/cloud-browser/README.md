@@ -6,7 +6,7 @@ This example runs your code in a [Daytona](https://www.daytona.io) sandbox and c
 
 Setup follows the [Anchor Daytona integration](https://docs.anchorbrowser.io/integrations/sandboxes/daytona).
 
-> Note: This example passes your Anchor API key into the sandbox as an environment variable. Code running in the sandbox can read it. See [Why this example uses an environment variable](#why-this-example-uses-an-environment-variable).
+> The unmodified example passes your raw Anchor key into the sandbox for CDP. For HTTPS-only browser tasks, apply the recommended Secret-based adaptation below before running.
 
 ## Features
 
@@ -24,9 +24,55 @@ Setup follows the [Anchor Daytona integration](https://docs.anchorbrowser.io/int
 ## Environment Variables
 
 - `DAYTONA_API_KEY`: Required for Daytona sandboxes. Get it from the [Daytona Dashboard](https://app.daytona.io/dashboard/keys).
-- `ANCHOR_API_KEY`: Required for the Anchor cloud browser. Get it from the [Anchor Dashboard](https://app.anchorbrowser.io).
+- `ANCHOR_API_KEY`: Required by the unmodified CDP flow. Get it from the [Anchor Dashboard](https://app.anchorbrowser.io). The recommended adaptation stores this value in a named Daytona Secret instead.
 
-Create a `.env` file in this directory with those variables. The host aliases `ANCHORBROWSER_API_KEY` to the same value inside the sandbox. The SDK reads `ANCHORBROWSER_API_KEY`. Without that alias, session and task calls return 401 even when `ANCHOR_API_KEY` is set.
+Keep `DAYTONA_API_KEY` in the host's `.env`. The unmodified host aliases `ANCHOR_API_KEY` to `ANCHORBROWSER_API_KEY` inside the sandbox, which is the name the Anchor SDK reads.
+
+## Recommended: HTTPS-only tasks with a Secret
+
+The checked-in `agentTask` helper opens a CDP connection whose URL contains the API key. Daytona Secrets cannot substitute query parameters. Use Anchor's direct HTTPS task API instead when you do not need sandbox-side Playwright or CDP.
+
+1. In the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets), create the organization Secret `anchor-api-key` with your Anchor key. Set allowed hosts to exactly `api.anchorbrowser.io`. Omitting hosts leaves it unrestricted.
+2. Keep only `DAYTONA_API_KEY` in the runtime `.env`; remove `ANCHOR_API_KEY`. Provisioning requires `manage:secrets`; mounting the existing Secret requires `write:sandboxes`. The runtime key also needs `delete:sandboxes` for cleanup.
+3. In `src/index.ts`, delete `const anchorApiKey = requireEnv('ANCHOR_API_KEY')`. Keep the Daytona key validation. Replace sandbox creation with:
+
+   ```typescript
+   sandbox = await daytona.v0.create({
+     secrets: { ANCHORBROWSER_API_KEY: 'anchor-api-key' },
+   })
+   ```
+
+   This uses the guide's pinned SDK 2.1.0. The mapping is **sandbox environment variable → stored Secret name**.
+
+4. In `sandbox/browse.ts`, replace the import with:
+
+   ```typescript
+   import { client, Sessions, Tools } from 'anchorbrowser'
+   ```
+
+   Keep `client.setConfig`, session creation, timeouts, and the `finally` session deletion. Replace the `agentTask` call and its output handling inside `try` with:
+
+   ```typescript
+   await Sessions.goto({
+     path: { sessionId },
+     body: { url: 'https://example.com' },
+   })
+   const result = await Tools.performWebTask({
+     query: { sessionId },
+     body: { prompt: 'Return the page title', async: false },
+   })
+   if (!result.data || !('result' in result.data)) {
+     throw new Error('Anchor did not return a synchronous task result')
+   }
+   const value = result.data.result
+   console.log(typeof value === 'string' ? value : JSON.stringify(value))
+   ```
+
+   The response type also permits an asynchronous workflow ID, so check for a synchronous result before reading it. Do not call `agentTask`, `createBrowser`, or `connectBrowser` in this HTTPS-only path; those helpers open CDP.
+
+These are local adaptations; the checked-in executable has not changed. The sandbox receives a placeholder, and Daytona substitutes it in Anchor's `anchor-api-key` HTTPS header. The allowlist limits the destination, not browser actions or charges authorized by the key. See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope).
+
+For direct CDP or Playwright, retain the unmodified raw-key path. In the host's `.env`, set `ANCHOR_API_KEY` alongside `DAYTONA_API_KEY`; do not add `ANCHORBROWSER_API_KEY`. The host creates that sandbox alias itself. Sandbox code can read the raw Anchor key. Do not replace it with a Secret placeholder.
 
 ## Getting Started
 
@@ -48,32 +94,28 @@ The script prints a live view URL while the task runs. Open it to watch the remo
 
 ## How It Works
 
-1. A Daytona sandbox is created with `ANCHOR_API_KEY` and `ANCHORBROWSER_API_KEY`.
+1. The recommended adaptation creates a sandbox with an `ANCHORBROWSER_API_KEY` placeholder. The unmodified code passes the raw key as both `ANCHOR_API_KEY` and `ANCHORBROWSER_API_KEY`.
 2. `anchorbrowser` is installed in `/home/daytona/anchor` (the app directory, not globally). `npm install -g` is not importable from the project.
-3. `browse.ts` creates one Anchor session, runs `agentTask`, and deletes the session.
+3. `browse.ts` creates one Anchor session, runs the task, and deletes the session. The adaptation calls the HTTPS task API; unmodified code calls the CDP-opening `agentTask` helper.
 4. The sandbox is deleted.
 
-`cdp_url` contains the API key in its query string. The script never prints it. Closing Playwright only disconnects from the session, so the script calls `Sessions.deleteSession` before it exits. If the process dies first, the session timeouts still end it (`max_duration` 30 minutes, `idle_timeout` 10 minutes). See [Session Timeout](https://docs.anchorbrowser.io/advanced/session-timeout).
+`cdp_url` contains the API key in its query string. The script never prints it. The HTTPS-only adaptation does not use it. Closing Playwright only disconnects from a session, so retain `Sessions.deleteSession` during cleanup. If the process dies first, session timeouts still end it (`max_duration` 30 minutes, `idle_timeout` 10 minutes). See [Session Timeout](https://docs.anchorbrowser.io/advanced/session-timeout).
 
 ## Egress
 
-If the sandbox restricts outbound traffic, allow:
+The recommended HTTPS-only adaptation needs `https://api.anchorbrowser.io` for authenticated API calls. The unmodified CDP path also needs `wss://connect.anchorbrowser.io`. Open `https://live.anchorbrowser.io` from your browser to watch a session.
 
-- `https://api.anchorbrowser.io`
-- `wss://connect.anchorbrowser.io`
-- `https://live.anchorbrowser.io`
+## Credential limits
 
-## Why this example uses an environment variable
+The [Anchor Daytona page](https://docs.anchorbrowser.io/integrations/sandboxes/daytona) describes mounting a Daytona Secret. That works for the direct HTTPS API's `anchor-api-key` header on `api.anchorbrowser.io`, as shown above.
 
-The [Anchor Daytona page](https://docs.anchorbrowser.io/integrations/sandboxes/daytona) describes passing `ANCHOR_API_KEY` as a [Daytona Secret](https://www.daytona.io/docs/en/secrets/). Secrets substitute a placeholder into HTTPS request headers for an allowlisted host, which covers Anchor's `anchor-api-key` header on `api.anchorbrowser.io`.
+It does not cover the unmodified `agentTask` helper or the optional Playwright flow below. Both open CDP with an API key in the connection URL's query string. A Secret placeholder cannot authenticate those connections.
 
-This example still needs the raw key inside the sandbox. `agentTask` connects over CDP, and that URL carries the API key in the query string. Daytona substitutes secrets in HTTPS headers only, not in query strings, so a secret placeholder cannot authenticate the browser connection.
-
-Use a secret when the sandbox only calls Anchor's HTTPS API with the key in a header, and allowlist `api.anchorbrowser.io`. Use the environment variable shown here when the sandbox connects over CDP.
+Browser-login credentials are separate from the Anchor API key. Anchor's task `secret_values` are request-body fields; Daytona does not substitute Secret placeholders there.
 
 ## Optional: full Playwright control
 
-`playwright` / `playwright-core` are only required when you drive the session yourself. `agentTask` is the path this guide runs. To connect with Playwright instead, install `playwright-core` in the sandbox app and replace the body of `browse.ts` with the flow from the Anchor page:
+The unmodified `agentTask` helper already opens CDP internally. To drive the browser directly, retain the raw-key setup, install `playwright-core` in the sandbox app, and replace `browse.ts` with:
 
 ```typescript
 import { chromium } from 'playwright-core'
@@ -118,19 +160,35 @@ try {
 }
 ```
 
-You can also create the session outside the sandbox and pass `ANCHOR_CDP_URL` in. Prefer creating it inside the sandbox for this guide so the session is deleted on teardown.
+You can create a session on the trusted host and pass its `ANCHOR_CDP_URL` into a separately adapted sandbox script. Treat that URL as a credential, keep it out of logs, and delete the session from the host. Daytona Secrets do not substitute credentials embedded in the URL.
 
 ## Python equivalent
 
-The same contract works from Python inside the sandbox. Install with `pip install "anchorbrowser>=1.0"` and add `playwright` only for direct CDP control.
+For Python, reuse the named Secret mapping above as `ANCHORBROWSER_API_KEY` and install `anchorbrowser==1.0.0` inside the sandbox. Use the direct HTTPS task API below. Python's `agent.task` helper also opens credential-bearing CDP internally and is not a Secret-compatible replacement.
 
 ```python
 import os
 from anchorbrowser import Anchorbrowser
 
-anchor_client = Anchorbrowser(api_key=os.getenv("ANCHORBROWSER_API_KEY"))
-result = anchor_client.agent.task("Go to example.com and return the page title")
-print(result.data.result)
+with Anchorbrowser(api_key=os.environ["ANCHORBROWSER_API_KEY"], max_retries=0) as anchor_client:
+    session = anchor_client.sessions.create_session(
+        session={"timeout": {"max_duration": 30, "idle_timeout": 10}},
+    )
+    session_id = session.data.id
+    try:
+        result = anchor_client.tools.perform_web_task(
+            session_id=session_id,
+            url="https://example.com",
+            prompt="Return the page title",
+            async_=False,
+            timeout=None,
+        )
+        data = result.data
+        if data is None or not hasattr(data, "result"):
+            raise RuntimeError("Anchor did not return a synchronous task result")
+        print(data.result)
+    finally:
+        anchor_client.sessions.delete_session(session_id)
 ```
 
 ## Keyless trial

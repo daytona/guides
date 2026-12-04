@@ -9,7 +9,7 @@ This example runs [OpenClaw](https://openclaw.ai/), a general purpose AI assista
 - **Secure sandbox execution:** OpenClaw runs in a controlled environment, along with any code or commands run by agents.
 - **Multi-channel gateway:** Can connect to WhatsApp, Telegram, Discord, and more simultaneously.
 - **Preview Control UI:** Use Daytona preview links to access the OpenClaw web dashboard with no local install.
-- **Flexible LLM support:** Connect to Anthropic, OpenAI, and other providers; configure models via `openclaw.json` and `.env.sandbox`.
+- **Flexible LLM support:** Configure models in `openclaw.json`, mount named provider Secrets, and keep non-sensitive sandbox configuration in `.env.sandbox`.
 
 ## Prerequisites
 
@@ -18,18 +18,37 @@ This example runs [OpenClaw](https://openclaw.ai/), a general purpose AI assista
 
 ## Environment Variables
 
-To run this example, you need to set the following environment variables:
+Keep `DAYTONA_API_KEY` on the host. Copy `.env.example` to `.env` and add your key from the [Daytona Dashboard](https://app.daytona.io/dashboard/keys).
 
-**`.env`** (used by the main script only):
+The optional `.env.sandbox` file is loaded into the sandbox. The [template](.env.sandbox.example) contains only comments; copy it only if you need non-sensitive configuration. Do not add provider keys to that file.
 
-- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
+### Recommended: Mount the Provider Key as a Daytona Secret
 
-**`.env.sandbox`** (available inside the OpenClaw sandbox):
+Apply this local adaptation **before running the example**. The checked-in source still forwards `.env.sandbox` through `envVars`.
 
-- `ANTHROPIC_API_KEY`: Required for Claude. Get it from [Anthropic Console](https://console.anthropic.com/)
-- Any other variables you add here are loaded into the sandbox environment
+1. In the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets), create `anthropic-api-key` in the organization that will own the sandbox. Store your [Anthropic API key](https://console.anthropic.com/settings/keys) as its value.
+2. Set allowed hosts to exactly `api.anthropic.com`. Omitting hosts leaves the secret unrestricted.
+3. In `src/index.ts`, replace the sandbox creation call:
 
-Create these files in the project directory (copy from `.env.example` and `.env.sandbox.example`).
+   ```typescript
+   const sandbox = await daytona.v0.create({
+     snapshot: DAYTONA_SNAPSHOT,
+     autoStopInterval: 0,
+     envVars: readEnvFile(ENV_SANDBOX_PATH),
+     secrets: { ANTHROPIC_API_KEY: 'anthropic-api-key' },
+     public: MAKE_PUBLIC,
+   })
+   ```
+
+4. Remove `ANTHROPIC_API_KEY` from `.env.sandbox`, if present. The file is optional and needs no placeholder value. There is no provider-key startup validator to remove.
+
+This example pins `@daytona/sdk` 2.1.0. The mapping is **sandbox environment variable → stored secret name**. Provisioning requires `manage:secrets`; mounting an existing organization-scoped secret requires `write:sandboxes`. The runtime key also needs `delete:sandboxes` for startup-failure cleanup and when persistence is disabled.
+
+OpenClaw receives a placeholder and sends it in the HTTPS `x-api-key` header to `api.anthropic.com`. Daytona substitutes the real key there. The sandbox can still make API calls and incur charges; the allowlist does not restrict provider actions.
+
+For another provider, confirm it sends the unchanged credential in HTTPS headers, then provision a separate secret with its exact API hostname. This guide uses v0; substitution does not cover bodies, query strings, WebSocket messages, or local signing. See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope).
+
+Keep the generated gateway token unchanged. OpenClaw verifies this inbound credential locally; an outbound Secret placeholder cannot replace it. Telegram bot tokens in URL paths and WhatsApp QR/session credentials are also outside this header-based flow.
 
 ## Getting Started
 
@@ -53,57 +72,11 @@ When this example is run, the agent follows the following workflow:
 
 1. A new Daytona sandbox is created (using the `daytona-medium` snapshot with OpenClaw preinstalled). It stays private unless you set `MAKE_PUBLIC`.
 2. The preview link for `LOCAL_PROXY_PORT` is resolved first, because its origin must be allowlisted in the gateway config (`gateway.controlUi.allowedOrigins`) before the gateway starts.
-3. OpenClaw is configured with your `openclaw.json`, `.env.sandbox` secrets, a generated gateway token, and that origin allowlist. The gateway binds loopback only.
+3. OpenClaw is configured with your `openclaw.json`, a generated gateway token, and that origin allowlist. After the local adaptation above, the provider key is mounted as a named Secret and `.env.sandbox` carries only non-sensitive configuration. The gateway binds loopback only.
 4. The OpenClaw gateway starts inside the sandbox, and the script waits until it responds.
 5. `src/local-pairing-proxy.cjs` is uploaded and started on `LOCAL_PROXY_PORT`. It strips Daytona's forwarding headers, so the gateway treats your browser as a clean local client and silently auto-approves its device pairing (token auth still applies first). The Control UI connects on the first attempt - no approval prompt.
 6. A Daytona preview link is shown pointing to the Control UI, with the gateway token appended as a `#token=` URL fragment (fragments are never sent to servers, so the token stays out of access logs). The Control UI consumes the token and strips it from the address bar. Because the sandbox is private, opening the link also requires Daytona authentication.
 7. When the script is terminated (Ctrl+C), the sandbox is deleted—unless `PERSIST_SANDBOX` is set to `true` (the default), in which case the sandbox is left running.
-
-## Alternative: inject the key as a Daytona Secret
-
-The quickstart loads everything in `.env.sandbox` - including `ANTHROPIC_API_KEY` - into the sandbox as plain environment variables, so anything running inside the sandbox (OpenClaw, its agents, any code they run) can read the raw key with `env`. [Daytona Secrets](https://www.daytona.io/docs/en/secrets/) keep the raw value out of the sandbox entirely: the environment variable holds only an opaque placeholder (`dtn_secret_<id>`), and Daytona's outbound proxy substitutes the real value into HTTPS request headers at egress - and only for requests to the hosts the Secret allows. An agent that dumps the environment or exfiltrates it never sees a usable key.
-
-The Secret-based flow uses `daytona.v0` from the `@daytona/sdk` version this guide pins and a one-time Secret setup:
-
-1. Create the Secret once for your organization - in the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets) or with a one-off script (save as `create-secret.ts` in the project directory and run `npx tsx create-secret.ts`):
-
-   ```typescript
-   import { Daytona } from '@daytona/sdk'
-   import * as dotenv from 'dotenv'
-   import { readFileSync } from 'node:fs'
-
-   dotenv.config() // DAYTONA_API_KEY from .env
-
-   async function main() {
-     const sandboxEnv = dotenv.parse(readFileSync('.env.sandbox', 'utf8'))
-     if (!sandboxEnv.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY is not set in .env.sandbox')
-
-     const daytona = new Daytona()
-     await daytona.v0.secret.create({
-       name: 'anthropic-api-key',
-       value: sandboxEnv.ANTHROPIC_API_KEY,
-       hosts: ['api.anthropic.com'], // the only host the real key may be sent to
-     })
-   }
-
-   main()
-   ```
-
-2. In `src/index.ts`, add a `secrets:` mapping (environment variable name to Secret name) to the sandbox creation, and delete the `ANTHROPIC_API_KEY` line from `.env.sandbox` so the raw key is no longer injected. Any other variables in `.env.sandbox` keep flowing into the sandbox through `envVars` as before:
-
-   ```diff
-    const sandbox = await daytona.v0.create({
-      snapshot: DAYTONA_SNAPSHOT,
-      autoStopInterval: 0,
-      envVars: readEnvFile(ENV_SANDBOX_PATH),
-   +  secrets: {
-   +    ANTHROPIC_API_KEY: 'anthropic-api-key',
-   +  },
-      public: MAKE_PUBLIC,
-    })
-   ```
-
-Inside the sandbox, `env` now shows `ANTHROPIC_API_KEY=dtn_secret_...`, yet OpenClaw still authenticates: the key is sent as the `x-api-key` HTTPS request header to `api.anthropic.com`, where the proxy swaps in the real value. Substitution happens only in HTTPS request headers toward allowed hosts - requests to any other host carry the harmless placeholder. If you configure additional providers in `.env.sandbox`, create one Secret per key with that provider's API host. See the [Secrets documentation](https://www.daytona.io/docs/en/secrets/) for the full substitution scope.
 
 ## Example Output
 

@@ -27,6 +27,8 @@ To run this example, you need to set the following environment variables:
 
 Create a `.env` file in the project directory with these variables.
 
+Keep both credentials on the host. The OpenAI client generates code and summarizes results there; the sandbox receives the CSV and generated Python code. Do not mount `OPENAI_API_KEY` or `DAYTONA_API_KEY` as sandbox Secrets or include them in generated code.
+
 ## Getting Started
 
 ### Setup and Run
@@ -37,9 +39,18 @@ Create a `.env` file in the project directory with these variables.
    npm install
    ```
 
-2. Run the example:
+2. Export the values into the host process and run the example:
 
    ```bash
+   set -a; source .env; set +a  # macOS/Linux
+   npm run start
+   ```
+
+   The script does not load `.env` itself. On PowerShell, prompt for the host credentials without echoing them or putting values in shell history:
+
+   ```powershell
+   $env:DAYTONA_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Daytona API key' -AsSecureString)).Password
+   $env:OPENAI_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'OpenAI API key' -AsSecureString)).Password
    npm run start
    ```
 

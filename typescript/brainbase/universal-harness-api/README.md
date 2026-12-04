@@ -23,9 +23,11 @@ Daytona is the default sandbox provider for the Universal Harness API. This guid
 To run this example, you need to set the following environment variables:
 
 - `BRAINBASE_API_KEY`: Required to authenticate API requests. Get it from [app.brainbaselabs.com/api-keys](https://app.brainbaselabs.com/api-keys).
-- `BRAINBASE_BASE_URL`: Optional. Overrides the API base URL (defaults to `https://api.brainbaselabs.com`).
+- `BRAINBASE_BASE_URL`: Optional. Overrides the API base URL (defaults to `https://api.brainbaselabs.com`). Use only a trusted HTTPS endpoint.
 
 Create a `.env` file in the project directory with these variables.
+
+Keep `BRAINBASE_API_KEY` in this local client. It authenticates HTTPS requests to `api.brainbaselabs.com`; the default agent spec does not pass it into the sandbox. Only override `BRAINBASE_BASE_URL` with a trusted HTTPS endpoint, because the client sends the bearer key there. Never use an HTTP override.
 
 ## Getting Started
 
@@ -61,7 +63,7 @@ All agent settings live in [`src/config.ts`](src/config.ts):
 - **Sandbox provider:** This guide runs on Daytona (`machine_kind: "daytona"`), which is also the API default.
 - **Pick a model:** Set `model`, or omit it to use the harness default.
 - **`entrypoint`:** Bash that prepares the sandbox before the agent launches. This guide uses it to install `pytest` and seed the buggy project the agent fixes; change it to install packages, clone a repo, or seed data for your own task.
-- **Optional showcases** (commented out in `src/config.ts`): `secrets` (planted into the sandbox as environment variables), `mcp_servers`, and `skills`.
+- **Optional showcases** (commented out in `src/config.ts`): `secrets`, `mcp_servers`, and `skills`. Leave `secrets` unset for this task. Brainbase's field injects plaintext sandbox environment variables; it is not a map of named Daytona Secrets. This example exposes no Daytona secret-mount controls.
 
 ## Example Output
 

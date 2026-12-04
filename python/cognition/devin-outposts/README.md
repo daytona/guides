@@ -65,6 +65,10 @@ for the authorization flow.
 machine-serving contract. Do not treat it as interchangeable with a generic
 `DEVIN_API_TOKEN` from unrelated Devin API scripts.
 
+Keep `DAYTONA_API_KEY` and `DEVIN_OUTPOSTS_TOKEN` on the orchestrator host. Each sandbox receives its claim's `DEVIN_OUTPOST_CONNECT_TOKEN` in the remote's process environment. Sandbox code can inspect that token. On Windows, the bootstrap removes its temporary token-bearing launch file before starting the remote.
+
+The remote uses an outbound WebSocket tunnel. Its authentication protocol has not been verified with Daytona [Secrets](https://www.daytona.io/docs/en/secrets#substitution-scope), so do not replace the connect token with a Secret placeholder. Keep claim tokens out of snapshots, session prompts, and logs.
+
 ## Manual outpost setup
 
 If the connection flow is unavailable, install the Devin CLI and create one
@@ -187,8 +191,8 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the component and lifecyc
 | `STATE_DIR` | No | Stores the watch cursor and generated acceptor ID. Default is `~/.devin-outposts-orchestrator`. |
 | `WORKDIR` | No | Linux sandbox working directory for repo clones and the remote launch. Default is `/home/daytona/workspace`. |
 | `REPOS` | No | Comma-separated clone URLs for optional pre-clone into `WORKDIR`. See repo handling below. |
-| `GIT_USERNAME` | No | Optional username for private repos cloned from `REPOS`. |
-| `GIT_TOKEN` | No | Optional token for private repos cloned from `REPOS`. Keep it local. |
+| `GIT_USERNAME` | With `GIT_TOKEN` | Required alongside the token for authenticated `REPOS` clones. |
+| `GIT_TOKEN` | No | Optional token sent to the sandbox Git clone operation for private repos in `REPOS`; also set `GIT_USERNAME`. |
 | `DEVIN_CHROME_PATH` | No | Browser path inside Linux sandboxes. Default is `/usr/bin/chromium`. |
 | `WINDOWS_WORKDIR` | No | Windows sandbox working directory. Default is `C:\repos`. |
 | `DEVIN_WINDOWS_CHROME_PATH` | No | Browser path inside Windows sandboxes. Default is `C:\Program Files\Google\Chrome\Application\chrome.exe`. |
@@ -227,7 +231,9 @@ GIT_USERNAME=replace-with-git-username
 GIT_TOKEN=replace-with-git-token
 ```
 
-When `REPOS` is configured, the orchestrator creates `WORKDIR` and clones those URLs with `sandbox.git.clone()` before starting the worker. Treat `GIT_TOKEN` like any other secret. Keep it in local environment only.
+When `REPOS` is configured, the orchestrator creates `WORKDIR` and clones those URLs with `sandbox.git.clone()` before starting the worker. For authenticated clones, set both `GIT_USERNAME` and `GIT_TOKEN`; the toolbox enables clone authentication only when both fields are provided. `GIT_TOKEN` starts on the host, but the SDK sends it as the clone request's password to the sandbox toolbox. It is not host-only. Use a repository-scoped, short-lived read token, and keep credentials out of `REPOS` URLs.
+
+Mounting a named Daytona Secret alone does not change this implementation. The proxy does not substitute placeholders in the toolbox request body, and SSH authentication is outside HTTPS header substitution.
 
 ## Validation checklist
 
@@ -250,7 +256,7 @@ Run this before relying on the orchestrator in your own environment:
 
 ## Secret handling
 
-- Keep real values in `.env`, shell environment, or your local secret manager only.
+- Keep host API keys in the orchestrator's `.env`, shell environment, or secret manager. The worker connect token and optional clone token cross into the sandbox operations described above.
 - Keep `.env.example` placeholders fake.
 - Do not paste tokens into session prompts, logs, docs, generated artifacts, or issue comments.
-- Pass secrets into subprocesses through environment variables.
+- Pass worker connect tokens through the launch helpers, not interpolated shell commands. The Windows helper uses a temporary launch file.

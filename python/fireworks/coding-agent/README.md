@@ -8,7 +8,7 @@ The agent receives a small coding task (`tests.py`), iterates with `write_file` 
 
 ## Features
 
-- **BYOK via Daytona secrets:** The Fireworks key is stored as an organization secret with a host allowlist (`api.fireworks.ai`). The sandbox only ever holds an opaque placeholder; Daytona's outbound proxy substitutes the real key at request time, and response scrubbing prevents sandbox code from ever reading it
+- **BYOK via Daytona secrets:** The Fireworks key is stored as an organization secret allowing exactly `api.fireworks.ai`. The sandbox receives a placeholder; Daytona substitutes the raw key only in outbound HTTPS headers to that host
 - **Open-model inference:** The agent calls Fireworks' OpenAI-compatible serverless API from inside the sandbox — no code changes versus any other OpenAI-compatible provider
 - **Safe code execution:** Everything the model writes and runs executes in an isolated Daytona sandbox, not on your machine
 - **Verifiable outcome:** The task is graded by `python tests.py` — the same pass/fail signal a verifier produces in reinforcement learning
@@ -21,13 +21,40 @@ The agent receives a small coding task (`tests.py`), iterates with `write_file` 
 > [!TIP]
 > It's recommended to use a virtual environment (`venv` or `poetry`) to isolate project dependencies.
 
-## Environment Variables
+## Recommended: Provision the Secret Before Running
 
-- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from the [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
-- `FIREWORKS_API_KEY`: Required. Get it from the [Fireworks Dashboard](https://app.fireworks.ai). Used once on the host to create/rotate the Daytona secret — it is never sent to the sandbox
-- `FIREWORKS_MODEL` (optional): Any serverless model from the [Fireworks model library](https://fireworks.ai/models). Defaults to `accounts/fireworks/models/kimi-k3`
+Create `fireworks-api-key` in the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets), using your [Fireworks API key](https://app.fireworks.ai) as its value. Set allowed hosts to exactly `api.fireworks.ai`; omitting hosts leaves the Secret unrestricted.
 
-See the `.env.example` file for the exact structure. Copy `.env.example` to `.env` and fill in your API keys before running.
+Provisioning requires `manage:secrets`. Use a separate runtime Daytona key with `write:sandboxes` for creation and mounting, plus `delete:sandboxes` for cleanup. Secrets are organization-scoped; restrict sandbox writers and the provider key's permissions and quota.
+
+**Apply this local adaptation before running.** The companion already mounts a Secret, but startup still requires the raw Fireworks key on the host. In `main.py`, replace:
+
+```python
+fireworks_key = os.environ.get("FIREWORKS_API_KEY")
+if not fireworks_key:
+    sys.exit("Set FIREWORKS_API_KEY (and DAYTONA_API_KEY) in your environment or .env")
+
+daytona = Daytona()
+upsert_fireworks_secret(daytona, fireworks_key)
+```
+
+with:
+
+```python
+daytona = Daytona()
+```
+
+Copy `.env.example` to `.env`, remove `FIREWORKS_API_KEY`, and set:
+
+```bash
+DAYTONA_API_KEY=your_daytona_runtime_key
+# Optional non-sensitive model configuration:
+# FIREWORKS_MODEL=accounts/fireworks/models/kimi-k3
+```
+
+The sandbox's `secrets={"FIREWORKS_API_KEY": "fireworks-api-key"}` mapping stays unchanged.
+
+To run without local edits, also set `FIREWORKS_API_KEY` on the host. The helper needs `manage:secrets` to create or rotate the Secret. Without that permission, it continues assuming the Secret exists and **cannot verify its allowlist**; verify the exact host in the Dashboard first. The raw key remains on the host, not in the sandbox.
 
 ## Getting Started
 
@@ -44,7 +71,7 @@ See the `.env.example` file for the exact structure. Copy `.env.example` to `.en
    pip install -e .
    ```
 
-3. Copy `.env.example` to `.env` and add your API keys.
+3. Apply the local adaptation and configure `.env` as described above.
 
 4. Run the example:
 
@@ -56,7 +83,7 @@ See the `.env.example` file for the exact structure. Copy `.env.example` to `.en
 
 ### 1. BYOK secret (host side, `main.py`)
 
-The host stores your Fireworks key as a Daytona organization secret with a host allowlist:
+The unmodified host provisioning helper stores your Fireworks key as a Daytona organization secret. The example pins `daytona[v0-sdk]==2.1.0`, importing `Daytona` from `daytona` and parameter types from `daytona.v0`:
 
 ```python
 daytona.v0.secret.create(CreateSecretParams(
@@ -80,7 +107,7 @@ The script proves both halves of the model:
 - `printenv FIREWORKS_API_KEY` inside the sandbox prints the placeholder
 - an authenticated `curl` to `https://api.fireworks.ai/inference/v1/models` returns `200`, proving the proxy substituted the real key (Fireworks would reject the placeholder with a `401`)
 
-Because substitution only happens for `api.fireworks.ai`, agent code cannot leak the key to any other host — a request anywhere else carries the harmless placeholder. See the [Secrets documentation](https://www.daytona.io/docs/en/secrets) for details.
+HTTP `200` confirms authentication, not the Secret's host allowlist. Requests to other hosts retain the placeholder. Substitution does not cover bodies, query strings, native protocols, or local signing. The allowlist does not restrict allowed API operations or charges. See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope).
 
 ### 2. Agent loop (sandbox side, `agent.py`)
 

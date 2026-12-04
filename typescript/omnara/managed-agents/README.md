@@ -32,6 +32,10 @@ To run this example, you need to set the following environment variables:
 
 Create a `.env` file in the project directory with these variables.
 
+Keep `OMNARA_API_KEY` on the machine running these scripts. Setup stores `DAYTONA_API_KEY` in **Omnara's** organization secret store as the pool's provider credential, not in a Daytona Secret. Omnara needs that real value to create sandboxes; a Daytona Secret name or placeholder cannot replace it.
+
+Model credentials stay with Omnara's model provider, not in sandbox environment variables or startup scripts. The sandbox daemon's own connection credentials are a separate Omnara-managed protocol; this guide does not establish compatibility with Daytona HTTPS header substitution.
+
 ## Getting Started
 
 ### Setup and Run

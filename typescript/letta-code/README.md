@@ -4,7 +4,7 @@
 
 This example runs a Letta Code agent inside a Daytona sandbox. You can interact with the agent via the CLI to run automations, build apps, and launch web apps or services using [Daytona preview links](https://www.daytona.io/docs/en/preview-and-authentication/#fetching-a-preview-link).
 
-> Note: In this example, your Letta API key is passed into the sandbox environment and may be accessible to any code executed within it.
+The recommended setup below mounts a named Daytona Secret. The unmodified source still passes a raw Letta key into the sandbox.
 
 ## Features
 
@@ -17,18 +17,50 @@ This example runs a Letta Code agent inside a Daytona sandbox. You can interact 
 
 - **Node.js:** Version 22.15 or higher is required
 
-## Environment Variables
+## Recommended Setup: Daytona Secrets
 
-To run this example, you need to set the following environment variables:
+Apply this local adaptation before running the example.
+The example pins `@daytona/sdk` 2.1.0, which exposes sandbox creation through `daytona.v0`.
 
-- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
-- `SANDBOX_LETTA_API_KEY`: Required to run Letta Code. Get it from [Letta Platform](https://app.letta.com/api-keys)
+1. Copy `.env.example` to `.env`. Remove `SANDBOX_LETTA_API_KEY` and keep only the host's Daytona credential:
 
-Create a `.env` file in the project directory with these variables.
+   ```bash
+   DAYTONA_API_KEY=your_daytona_key
+   ```
 
-## Getting Started
+   Get the Daytona key from the [Daytona Dashboard](https://app.daytona.io/dashboard/keys).
+   Keep `DAYTONA_API_KEY` on the trusted host; never pass it into the sandbox.
 
-### Setup and Run
+2. In the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets), select the organization that will own the sandbox.
+   Create `letta-api-key` with your [Letta API key](https://app.letta.com/api-keys) as its value.
+   Set **Allowed Hosts** to exactly `api.letta.com`; omitting hosts leaves the secret unrestricted.
+
+   v0 secrets are organization-scoped. Provisioning requires `manage:secrets`.
+   The runtime Daytona key needs `write:sandboxes` to mount an existing secret, not `manage:secrets`.
+
+3. In `src/index.ts`, delete the `// Check for Letta API key` comment and this entire startup validator:
+
+   ```typescript
+   if (!process.env.SANDBOX_LETTA_API_KEY) {
+     console.error('Error: SANDBOX_LETTA_API_KEY environment variable is not set')
+     console.error('Please create a .env file with your Letta API key')
+     process.exit(1)
+   }
+   ```
+
+   Keep the `DAYTONA_API_KEY` validator.
+
+4. Replace the sandbox creation call in `src/index.ts` with:
+
+   ```typescript
+   sandbox = await daytona.v0.create({
+     secrets: { LETTA_API_KEY: 'letta-api-key' },
+   })
+   ```
+
+   The mapping is **sandbox environment variable → stored secret name**, not the raw key.
+
+## Run
 
 1. Install dependencies:
 
@@ -52,45 +84,13 @@ When this example is run, the agent follows the following workflow:
 4. User queries are passed to the agent as JSON, and JSON responses are parsed and displayed to the user.
 5. When the script is terminated, the sandbox is deleted.
 
-## Alternative: inject the key as a Daytona Secret
+## Credential Boundaries
 
-The quickstart passes the Letta key into the sandbox as a plain environment variable, so anything running inside the sandbox - including the agent itself - can read the raw key with `env`. [Daytona Secrets](https://www.daytona.io/docs/en/secrets/) keep the raw value out of the sandbox entirely: the environment variable holds only an opaque placeholder (`dtn_secret_<id>`), and Daytona's outbound proxy substitutes the real value into HTTPS request headers at egress - and only for requests to the hosts the Secret allows. An agent that dumps the environment or exfiltrates it never sees a usable key.
-
-The Secret-based flow uses `daytona.v0` from the `@daytona/sdk` version this guide pins and a one-time Secret setup:
-
-1. Create the Secret once for your organization - in the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets) or with a one-off script (save as `create-secret.ts` next to this guide's `.env` and run `npx tsx create-secret.ts`):
-
-   ```typescript
-   import { Daytona } from '@daytona/sdk'
-   import * as dotenv from 'dotenv'
-
-   dotenv.config()
-
-   async function main() {
-     const value = process.env.SANDBOX_LETTA_API_KEY
-     if (!value) throw new Error('SANDBOX_LETTA_API_KEY is not set')
-
-     const daytona = new Daytona()
-     await daytona.v0.secret.create({
-       name: 'letta-api-key',
-       value,
-       hosts: ['api.letta.com'], // the only host the real key may be sent to
-     })
-   }
-
-   main()
-   ```
-
-2. In `src/index.ts`, swap the `LETTA_API_KEY` env var for a `secrets:` mapping (environment variable name to Secret name):
-
-   ```diff
-    sandbox = await daytona.v0.create({
-   -  envVars: { LETTA_API_KEY: process.env.SANDBOX_LETTA_API_KEY },
-   +  secrets: { LETTA_API_KEY: 'letta-api-key' },
-    })
-   ```
-
-Inside the sandbox, `env` now shows `LETTA_API_KEY=dtn_secret_...`, yet Letta Code still authenticates: it sends the key as an HTTPS `Authorization` header to `api.letta.com`, where the proxy swaps in the real value. Substitution happens only in HTTPS request headers toward allowed hosts - requests to any other host carry the harmless placeholder. See the [Secrets documentation](https://www.daytona.io/docs/en/secrets/) for the full substitution scope.
+After the local adaptation, Letta Code receives a placeholder as `LETTA_API_KEY`.
+Daytona substitutes the literal placeholder only in the outbound HTTPS `Authorization` header to `api.letta.com`, not bodies or query strings.
+The host allowlist does not restrict API actions or charges; sandbox code can still use the allowed Letta service.
+Use provider-side permissions and spending limits. The secret name is not a permission boundary.
+See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets/#substitution-scope).
 
 ## Example Output
 

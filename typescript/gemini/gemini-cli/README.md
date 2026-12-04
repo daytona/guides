@@ -23,12 +23,40 @@ A headless coding agent powered by the [Gemini CLI](https://geminicli.com/) runn
    npm install
    ```
 
-2. Copy `.env.example` to `.env` and add your API keys:
+2. Copy `.env.example` to `.env`. Keep only the host's Daytona credential for runtime; remove `SANDBOX_GEMINI_API_KEY`:
 
    ```bash
    DAYTONA_API_KEY=your_daytona_key
-   SANDBOX_GEMINI_API_KEY=your_gemini_key
    ```
+
+3. In the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets), create the organization Secret `gemini-api-key` with your Gemini key. Set allowed hosts to exactly `generativelanguage.googleapis.com`. Omitting hosts leaves the Secret unrestricted.
+
+   Provisioning requires `manage:secrets`. The runtime Daytona key needs `write:sandboxes` to mount an existing Secret and `delete:sandboxes` for cleanup, not `manage:secrets`.
+
+4. Apply these local edits **before running**. The checked-in executable still passes a raw key and validates it at startup.
+
+   Delete this entire block from `src/index.ts`:
+
+   ```typescript
+   if (!process.env.SANDBOX_GEMINI_API_KEY) {
+     console.error('Error: SANDBOX_GEMINI_API_KEY environment variable is not set')
+     console.error('Get a free Gemini API key from https://aistudio.google.com/apikey')
+     process.exit(1)
+   }
+   ```
+
+   Keep the `DAYTONA_API_KEY` validation. Replace the sandbox creation call with this SDK 2.1.0 `v0` call:
+
+   ```typescript
+   sandbox = await daytona.v0.create({
+     envVars: { GEMINI_CLI_TRUST_WORKSPACE: 'true' },
+     secrets: { GEMINI_API_KEY: 'gemini-api-key' },
+   })
+   ```
+
+   The mapping is **sandbox environment variable → stored Secret name**. Workspace trust is ordinary configuration, not a credential.
+
+The CLI receives a placeholder as `GEMINI_API_KEY`. This guide's v0 flow substitutes it in the outbound HTTPS `x-goog-api-key` header to `generativelanguage.googleapis.com`, not bodies or `key=` query parameters. Sandbox code can still call the allowed Gemini service and incur charges; the host allowlist does not restrict API actions. Keep `DAYTONA_API_KEY` on the host. See [Secrets substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope).
 
 ## Run
 
@@ -40,52 +68,8 @@ Then type a prompt at the `User:` prompt and watch the agent stream its work. Pr
 
 ## What's happening
 
-The script creates a Daytona sandbox with `GEMINI_API_KEY` and `GEMINI_CLI_TRUST_WORKSPACE=true` injected at create time, so the Gemini CLI authenticates headlessly (skipping browser OAuth) and bypasses the workspace-trust prompt that would otherwise block runs in a fresh directory. It installs `@google/gemini-cli` in the sandbox, then opens a PTY and runs `gemini -p "<prompt>" --yolo --output-format stream-json` for each turn. `--yolo` auto-approves tool calls so the run never blocks on a permission prompt, and `--output-format stream-json` emits newline-delimited JSON events that are parsed and printed live. The session ID from the `init` event is reused with `-r` for multi-turn continuity, and the sandbox is deleted automatically on exit.
+After the local edits above, the script creates a Daytona sandbox with the named Secret mounted as `GEMINI_API_KEY` and plain `GEMINI_CLI_TRUST_WORKSPACE=true` configuration. The CLI authenticates headlessly and bypasses the workspace-trust prompt that would otherwise block a fresh directory. It installs `@google/gemini-cli` in the sandbox, then opens a PTY and runs `gemini -p "<prompt>" --yolo --output-format stream-json` for each turn. `--yolo` auto-approves tool calls. The session ID from the `init` event is reused with `-r` for multi-turn continuity, and normal cleanup deletes the sandbox.
 
-## Alternative: inject the key as a Daytona Secret
-
-The quickstart passes the Gemini key into the sandbox as a plain environment variable, so anything running inside the sandbox - including the agent itself - can read the raw key with `env`. [Daytona Secrets](https://www.daytona.io/docs/en/secrets/) keep the raw value out of the sandbox entirely: the environment variable holds only an opaque placeholder (`dtn_secret_<id>`), and Daytona's outbound proxy substitutes the real value into HTTPS request headers at egress - and only for requests to the hosts the Secret allows. An agent that dumps the environment or exfiltrates it never sees a usable key.
-
-The Secret-based flow uses `daytona.v0` from the `@daytona/sdk` version this guide pins and needs a one-time Secret setup:
-
-1. Create the Secret once for your organization - in the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets) or with a one-off script (save as `create-secret.ts` next to this guide's `.env` and run `npx tsx create-secret.ts`):
-
-   ```typescript
-   import { Daytona } from '@daytona/sdk'
-   import * as dotenv from 'dotenv'
-
-   dotenv.config()
-
-   async function main() {
-     const value = process.env.SANDBOX_GEMINI_API_KEY
-     if (!value) throw new Error('SANDBOX_GEMINI_API_KEY is not set')
-
-     const daytona = new Daytona()
-     await daytona.v0.secret.create({
-       name: 'gemini-api-key',
-       value,
-       hosts: ['generativelanguage.googleapis.com'], // the only host the real key may be sent to
-     })
-   }
-
-   main()
-   ```
-
-2. In `src/index.ts`, swap the `GEMINI_API_KEY` env var for a `secrets:` mapping (environment variable name to Secret name). `GEMINI_CLI_TRUST_WORKSPACE` carries no credentials and stays a plain env var:
-
-   ```diff
-    sandbox = await daytona.v0.create({
-      envVars: {
-   -    GEMINI_API_KEY: process.env.SANDBOX_GEMINI_API_KEY,
-        GEMINI_CLI_TRUST_WORKSPACE: 'true',
-      },
-   +  secrets: {
-   +    GEMINI_API_KEY: 'gemini-api-key',
-   +  },
-    })
-   ```
-
-Inside the sandbox, `env` now shows `GEMINI_API_KEY=dtn_secret_...`, yet the CLI still authenticates: it sends the key as the `x-goog-api-key` HTTPS request header to `generativelanguage.googleapis.com`, where the proxy swaps in the real value. Substitution happens only in HTTPS request headers toward allowed hosts - requests to any other host carry the harmless placeholder. See the [Secrets documentation](https://www.daytona.io/docs/en/secrets/) for the full substitution scope.
 
 ## Example Output
 

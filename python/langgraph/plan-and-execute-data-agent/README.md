@@ -66,7 +66,39 @@ Copy `.env.example` to `.env` and fill in your API keys before running.
    FIREWORKS_API_KEY=your_fireworks_api_key
    ```
 
-4. Run the example:
+   Keep the Daytona and model provider keys in the host application. Planning, code generation, and summarization call the model there. The default sandbox fetches public GitHub data without authentication and uses a local SQLite file without database credentials.
+
+### Optional: authenticated GitHub data
+
+Skip this adaptation for the public example. Before running against private GitHub data:
+
+1. Create a fine-grained GitHub token with read access to the required repository issues and pull requests.
+2. In [Daytona Secrets](https://app.daytona.io/dashboard/secrets), select the sandbox's organization.
+3. Create `github-data-token` with that token and **Allowed Hosts** set to exactly `api.github.com`.
+4. In `main.py`, add `from daytona.v0 import CreateSandboxFromSnapshotParams`.
+5. In `provision`, replace the existing creation line:
+
+   ```python
+   sandbox = Daytona().v0.create(
+       CreateSandboxFromSnapshotParams(secrets={"GITHUB_TOKEN": "github-data-token"})
+   )
+   ```
+
+6. Change the repository URLs in `USER_REQUEST`. Replace its “no authentication required” instruction with:
+
+   ```text
+   For each https://api.github.com request, import os and send
+   headers={"Authorization": "Bearer " + os.environ["GITHUB_TOKEN"]}.
+   Never print the environment variable or request headers.
+   ```
+
+These are local adaptations; the public executable still makes unauthenticated GitHub requests. Provisioning requires `manage:secrets`; mounting the organization secret requires `write:sandboxes`. Do not add the token or a `GITHUB_TOKEN` startup check to the host. The sandbox receives a placeholder, while ordinary configuration stays in `env_vars`.
+
+[Secrets](https://www.daytona.io/docs/en/secrets) substitute literal placeholders only in HTTPS request headers, not bodies, query strings, SSH, or native database connections. Allowed hosts do not restrict GitHub actions; token permissions do. Private data printed by the sandbox also enters the host model's context.
+
+### Run the example
+
+Run the public example, or your locally adapted version:
 
    ```bash
    python main.py

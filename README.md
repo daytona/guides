@@ -16,10 +16,12 @@ Each guide lives in its own folder with its own README, dependencies, and `.env.
 git clone https://github.com/daytona/guides.git
 cd guides/<path-to-guide>      # e.g. typescript/openai/codex-sdk
 
-cp .env.example .env           # then fill in your keys
+cp .env.example .env           # configure the host application as the guide directs
 ```
 
 Then follow the guide's own README to install dependencies and run it.
+
+Keep `DAYTONA_API_KEY` and model keys used only by the host application on that host. Do not copy the host's `.env` into a sandbox. When a guide runs authenticated provider calls inside a sandbox, follow its recommended Secrets setup or explicit local adaptation before running it. [Daytona Secrets](https://www.daytona.io/docs/en/secrets) are not a drop-in replacement for local signing, SSH, native database authentication, or every managed worker protocol; use the guide's platform-specific instructions.
 
 ## Python guides
 
