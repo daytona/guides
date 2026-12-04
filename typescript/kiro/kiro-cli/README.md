@@ -40,7 +40,7 @@ Agent commands can access this authenticated environment, including the cached c
 The script attempts sandbox deletion on Ctrl+C or a caught error. SIGTERM, terminal hangup, or Ctrl+D at `User:` can leave it running. After another exit path or failed cleanup, delete the sandbox from the Daytona Dashboard.
 Do not snapshot or export an authenticated home directory.
 
-This guide uses v0 [Secrets](https://www.daytona.io/docs/en/secrets/#substitution-scope), which substitute literal placeholders in outbound HTTPS request headers.
+Daytona's v0 [Secrets](https://www.daytona.io/docs/en/secrets/#substitution-scope) feature substitutes literal placeholders in outbound HTTPS request headers. This example configures no Secrets.
 They do not replace device authorization or resolve credentials in local files, request bodies, or local signing operations.
 Do not replace Kiro's cached tokens with placeholders.
 

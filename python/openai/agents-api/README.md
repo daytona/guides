@@ -31,7 +31,7 @@ Create the application key from the [OpenAI Developer Platform](https://platform
 
 > Note: the application key needs `api.agents.write` for session operations and `api.responses.write` for model inference.
 
-Do not replace the executor key with a Daytona Secret placeholder without validating the complete executor protocol. Compatibility is unverified for this WebSocket-based worker. See [A note on Daytona Secrets](#a-note-on-daytona-secrets).
+Do not replace `OPENAI_EXECUTOR_API_KEY` with a Daytona Secret placeholder without validating the executor's complete credential flow. Compatibility is unverified for this WebSocket-based worker. See [A note on Daytona Secrets](#a-note-on-daytona-secrets).
 
 ## Getting Started
 
@@ -87,4 +87,4 @@ For long-running or many-session workloads, use the **webhook-managed** pattern:
 
 ## A note on Daytona Secrets
 
-This guide uses v0 [Daytona Secrets](https://www.daytona.io/docs/en/secrets/), which substitute literal placeholders in outbound HTTPS request headers. That includes WebSocket handshake headers, but not messages after the upgrade. Compatibility with this executor's complete credential flow remains unverified; its data plane is a WebSocket to `codex-cloud-environments.chatgpt.com`. Allowlisting both hosts does not validate the protocol. Retain the reference's restricted executor key as an environment variable unless you validate that lifecycle. Limiting it to `api.agents.environments.connect` reduces the impact of exposure, but sandbox code can still read and use it.
+Daytona's v0 [Secrets](https://www.daytona.io/docs/en/secrets/) feature substitutes literal placeholders in outbound HTTPS request headers. This example configures no Secrets. Supported substitution includes WebSocket handshake headers, but not messages after the upgrade. Compatibility with this executor's complete credential flow remains unverified; its data plane is a WebSocket to `codex-cloud-environments.chatgpt.com`. Allowlisting both hosts does not validate the complete credential flow. Retain `OPENAI_EXECUTOR_API_KEY` as an environment variable unless you validate the complete credential flow. Limiting it to `api.agents.environments.connect` reduces the impact of exposure, but sandbox code can still read and use it.
