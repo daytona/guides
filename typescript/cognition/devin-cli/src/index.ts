@@ -4,7 +4,7 @@
  */
 
 import { Daytona } from '@daytona/sdk'
-import { Sandbox } from '@daytona/sdk/v0'
+import { Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
 import * as readline from 'readline'
 import { DevinSession } from './session.js'
@@ -24,7 +24,10 @@ async function main() {
   let sandbox: Sandbox | undefined
   let session: DevinSession | undefined
 
+  let exiting = false
   const cleanup = async (exitCode = 0) => {
+    if (exiting) return
+    exiting = true
     try {
       console.log('\nCleaning up...')
       if (session) await session.cleanup()
@@ -37,8 +40,14 @@ async function main() {
   }
 
   try {
+    // The default sandbox image (Debian with curl, git, Python 3.12, and pip) has all
+    // the Devin CLI installer needs.
     console.log('Creating sandbox...')
-    sandbox = await daytona.v0.create()
+    sandbox = await daytona.v2.create({
+      // Delete the sandbox one hour after creation, even if this script never
+      // cleans up. Raise timeoutSeconds for longer sessions.
+      lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete' },
+    })
 
     process.once('SIGINT', () => cleanup())
 
@@ -48,13 +57,13 @@ async function main() {
     // `$HOME/.local/bin/devin` so it does not depend on the sandbox shell's PATH,
     // and the install's combined stdout+stderr is surfaced on failure for diagnostics.
     console.log('Installing Devin CLI...')
-    const install = await sandbox.process.executeCommand('curl -fsSL https://cli.devin.ai/install.sh | bash 2>&1')
-    const version = await sandbox.process.executeCommand('"$HOME/.local/bin/devin" --version')
+    const install = await sandbox.exec('curl -fsSL https://cli.devin.ai/install.sh | bash')
+    const version = await sandbox.exec('"$HOME/.local/bin/devin" --version')
     if (version.exitCode !== 0) {
       throw new Error(
         'Devin CLI did not install correctly.\n' +
-          `Install output:\n${install.result}\n` +
-          `Version check output:\n${version.result}`,
+          `Install output:\n${install.output}\n` +
+          `Version check output:\n${version.output}`,
       )
     }
 
@@ -83,6 +92,9 @@ async function main() {
       }
     }
   } catch (error) {
+    // Deleting the sandbox on Ctrl+C also closes the PTY of a turn in flight, which
+    // ends that turn with a connection error; the cleanup already under way exits.
+    if (exiting) return
     if (error instanceof Error && error.message === 'Login aborted') {
       console.log('\nAborted.')
     } else {

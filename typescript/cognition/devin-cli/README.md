@@ -13,7 +13,7 @@ A coding agent powered by [Cognition's Devin CLI](https://docs.devin.ai/cli), ru
 ## Prerequisites
 
 - Node.js 22.15 or newer
-- A Daytona API key from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
+- A Daytona API key from [Daytona Dashboard](https://app.daytona.com/dashboard/keys)
 - A [Devin account](https://app.devin.ai/) - any plan, including the free tier. You log in interactively the first time the sandbox starts (open the printed URL, sign in, paste the code back); no API key is required.
 
 ## Setup
@@ -40,11 +40,9 @@ Then type a prompt at the `User:` prompt. Devin works on the task in the sandbox
 
 ## What's happening
 
-The script creates a Daytona sandbox and installs the CLI with `curl -fsSL https://cli.devin.ai/install.sh | bash`. That installer finishes by launching Devin's interactive onboarding wizard, which needs a terminal. The install runs without one, so the wizard bails out and the install command exits with an error code even though the `devin` binary itself installed fine. Because that exit code is unreliable, the script confirms the install a different way: it runs the binary directly with `"$HOME/.local/bin/devin" --version`. The installer always drops the binary at `$HOME/.local/bin/devin`, so a working `--version` proves the install succeeded. The script calls the binary by its full path rather than a bare `devin`. A bare name only works if its directory is on the shell's `PATH` (the list of directories the shell searches for commands), and whether `~/.local/bin` is on `PATH` varies between shell types and sandbox configurations. Running the binary by full path skips the `PATH` lookup entirely, so the install check works the same regardless of how any given sandbox sets `PATH`.
+The script uses the Daytona v2 API (`daytona.v2`). It creates a sandbox from the default Daytona v2 image (Debian with curl, git, Python 3.12, and pip) with a one-hour lifetime (`lifecyclePolicy`), after which Daytona deletes it even if the script never cleans up; raise `timeoutSeconds` in `src/index.ts` for longer sessions. It then installs the CLI with `curl -fsSL https://cli.devin.ai/install.sh | bash`. That installer finishes by launching Devin's interactive onboarding wizard, which needs a terminal. The install runs without one, so the wizard bails out and the install command exits with an error code even though the `devin` binary itself installed fine. Because that exit code is unreliable, the script confirms the install a different way: it runs the binary directly with `"$HOME/.local/bin/devin" --version`. The installer always drops the binary at `$HOME/.local/bin/devin`, so a working `--version` proves the install succeeded. The script calls the binary by its full path rather than a bare `devin`. A bare name only works if its directory is on the shell's `PATH` (the list of directories the shell searches for commands), and whether `~/.local/bin` is on `PATH` varies between shell types and sandbox configurations. Running the binary by full path skips the `PATH` lookup entirely, so the install check works the same regardless of how any given sandbox sets `PATH`.
 
-Every phase that talks to Devin uses the same trick. Opening a PTY starts a shell in the sandbox. Rather than run Devin as a child of that shell, the script tells the shell to `exec` Devin, which makes Devin take over the shell's process. This buys two things. First, the output you see is exactly what Devin prints, with no shell prompt or echoed command around it, so it looks the same as running Devin on your own machine. Second, because Devin replaced the shell, the PTY closes the moment Devin exits, which is how the script knows the command has finished.
-
-Sending the launch command has one side effect: the sandbox shell echoes it back before `exec` runs, so the first bytes out of the PTY are the shell repeating the command rather than Devin's output. To keep the screen clean, the launch command prints a short marker right before `exec`; the script hides everything up to that marker and forwards every byte after it. That marker is the only reason any output is filtered at all.
+Every phase that talks to Devin opens its own PTY with `sandbox.pty.attach()`, passing the Devin command itself rather than starting an interactive shell. This buys two things. First, the output you see is exactly what Devin prints, with no shell prompt or echoed command around it, so it looks the same as running Devin on your own machine. Second, the PTY closes the moment Devin exits, which is how the script knows the command has finished; it then reads Devin's exit code from the PTY. Every PTY starts in the sandbox user's home directory (`/root`), which the script resolves once from `$HOME`.
 
 Three phases follow this pattern:
 
@@ -164,4 +162,4 @@ User:
 ## References
 
 - [Devin CLI Documentation](https://docs.devin.ai/cli)
-- [Daytona Documentation](https://www.daytona.io/docs/)
+- [Daytona Documentation](https://www.daytona.com/docs/)
