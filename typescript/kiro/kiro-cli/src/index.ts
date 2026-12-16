@@ -4,7 +4,7 @@
  */
 
 import { Daytona } from '@daytona/sdk'
-import { Sandbox } from '@daytona/sdk/v0'
+import { Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
 import * as readline from 'readline'
 import { KiroSession } from './session.js'
@@ -24,7 +24,10 @@ async function main() {
   let sandbox: Sandbox | undefined
   let session: KiroSession | undefined
 
+  let exiting = false
   const cleanup = async (exitCode = 0) => {
+    if (exiting) return
+    exiting = true
     try {
       console.log('\nCleaning up...')
       if (session) await session.cleanup()
@@ -37,8 +40,17 @@ async function main() {
   }
 
   try {
+    // The default sandbox image has no Node.js, so the sandbox boots from the
+    // official Node.js image, which lets the agent run JavaScript as well as Python.
+    // Pulling the same reference again returns the image already registered, so
+    // the pull is quick after the first run.
     console.log('Creating sandbox...')
-    sandbox = await daytona.v0.create()
+    const image = await daytona.v2.images.pull('node:22-bookworm')
+    sandbox = await daytona.v2.create(image.id, {
+      // Delete the sandbox one hour after creation, even if this script never
+      // cleans up. Raise timeoutSeconds for longer sessions.
+      lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete' },
+    })
 
     process.once('SIGINT', () => cleanup())
 
@@ -48,13 +60,13 @@ async function main() {
     // it does not depend on the sandbox shell's PATH, and the install's combined
     // stdout+stderr is surfaced on failure for diagnostics.
     console.log('Installing Kiro CLI...')
-    const install = await sandbox.process.executeCommand('curl -fsSL https://cli.kiro.dev/install | bash 2>&1')
-    const version = await sandbox.process.executeCommand('"$HOME/.local/bin/kiro-cli" --version')
+    const install = await sandbox.exec('curl -fsSL https://cli.kiro.dev/install | bash')
+    const version = await sandbox.exec('"$HOME/.local/bin/kiro-cli" --version')
     if (version.exitCode !== 0) {
       throw new Error(
         'Kiro CLI did not install correctly.\n' +
-          `Install output:\n${install.result}\n` +
-          `Version check output:\n${version.result}`,
+          `Install output:\n${install.output}\n` +
+          `Version check output:\n${version.output}`,
       )
     }
 
@@ -78,6 +90,9 @@ async function main() {
       }
     }
   } catch (error) {
+    // Deleting the sandbox on Ctrl+C also closes the PTY of a turn in flight, which
+    // ends that turn with a connection error; the cleanup already under way exits.
+    if (exiting) return
     console.error(error)
     await cleanup(1)
   }

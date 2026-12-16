@@ -13,7 +13,7 @@ A coding agent powered by [AWS Kiro's CLI](https://kiro.dev/docs/cli/) running i
 ## Prerequisites
 
 - Node.js 22.15 or newer
-- A Daytona API key from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
+- A Daytona API key from [Daytona Dashboard](https://app.daytona.com/dashboard/keys)
 - A [Kiro account](https://app.kiro.dev/) - any plan, including the free tier. You log in interactively the first time the sandbox starts (pick a provider, open the printed URL, approve the sign-in in your browser); no API key is required.
 
 ## Setup
@@ -40,9 +40,9 @@ Then type a prompt at the `User:` prompt and watch the agent stream its work. Pr
 
 ## What's happening
 
-The script creates a Daytona sandbox and installs the CLI with `curl -fsSL https://cli.kiro.dev/install | bash`. The installer always drops the binary at `$HOME/.local/bin/kiro-cli`, but that directory is not always on the sandbox shell's `PATH`, and the installer's exit code is not a reliable success signal, so the script confirms the install a different way: it runs the binary by its full path with `"$HOME/.local/bin/kiro-cli" --version`. Running by full path skips the `PATH` lookup entirely, so the check works the same regardless of how any given sandbox sets `PATH`.
+The script uses the Daytona v2 API (`daytona.v2`). The default Daytona v2 sandbox image has no Node.js, so the script first registers the official `node:22-bookworm` image with `daytona.v2.images.pull()` (pulling the same reference again returns the image already registered), which gives the agent Node.js as well as Python. It creates a sandbox from that image with a one-hour lifetime (`lifecyclePolicy`), after which Daytona deletes it even if the script never cleans up; raise `timeoutSeconds` in `src/index.ts` for longer sessions. It then installs the CLI with `curl -fsSL https://cli.kiro.dev/install | bash`. The installer always drops the binary at `$HOME/.local/bin/kiro-cli`, but that directory is not always on the sandbox shell's `PATH`, and the installer's exit code is not a reliable success signal, so the script confirms the install a different way: it runs the binary by its full path with `"$HOME/.local/bin/kiro-cli" --version`. Running by full path skips the `PATH` lookup entirely, so the check works the same regardless of how any given sandbox sets `PATH`.
 
-Every phase that talks to Kiro uses the same trick. Opening a PTY starts a shell in the sandbox. Rather than run Kiro as a child of that shell, the script tells the shell to `exec` Kiro, which makes Kiro take over the shell's process. This buys two things. First, the output you see is exactly what Kiro prints, with no shell prompt or echoed command around it, so it looks the same as running Kiro on your own machine. Second, because Kiro replaced the shell, the PTY closes the moment Kiro exits, which is how the script knows the command has finished. A short readiness marker is printed right before `exec`; the script hides everything up to that marker (the shell's echoed launch line) and streams every byte after it.
+Every phase that talks to Kiro opens its own PTY with `sandbox.pty.attach()`, passing the Kiro command itself rather than starting an interactive shell. This buys two things. First, the output you see is exactly what Kiro prints, with no shell prompt or echoed command around it, so it looks the same as running Kiro on your own machine. Second, the PTY closes the moment Kiro exits, which is how the script knows the command has finished; it then reads Kiro's exit code from the PTY. Every PTY starts in the sandbox user's home directory (`/root`), which the script resolves once from `$HOME`.
 
 Two phases follow this pattern:
 
@@ -80,8 +80,8 @@ Agent ready. Press Ctrl+C at any time to exit.
 
 User: Write donut.js that renders a 3D donut/torus as static ASCII art (roughly 80×24), with shading by surface normals against a fixed light direction. Use the characters .,-~:;=!*#$@ from darkest to brightest. Then run it with node donut.js and show the output.
 
-I'll create the following file: /home/daytona/donut.js (using tool: write)
-Creating: /home/daytona/donut.js
+I'll create the following file: /root/donut.js (using tool: write)
+Creating: /root/donut.js
  - Completed in 0.0s
 
 I will run the following command: node donut.js (using tool: shell)
@@ -120,4 +120,4 @@ User:
 ## References
 
 - [Kiro CLI Documentation](https://kiro.dev/docs/cli/)
-- [Daytona Documentation](https://www.daytona.io/docs/)
+- [Daytona Documentation](https://www.daytona.com/docs/)
