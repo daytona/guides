@@ -69,3 +69,10 @@ export interface ResultEvent extends GeminiStreamEvent {
     models: Record<string, ModelStreamStats>
   }
 }
+
+// Not a Gemini event: the guide prints this line after each `gemini` command, with its
+// exit code, so a turn ends even when the CLI exits without a result event.
+export interface GeminiExitEvent extends GeminiStreamEvent {
+  type: 'gemini_exit'
+  code: number
+}
