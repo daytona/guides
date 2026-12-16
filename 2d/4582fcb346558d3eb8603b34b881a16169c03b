@@ -1,0 +1,27 @@
+typescript/openai/codex-sdk/src/index.ts
+  s_a7059053b34d33::t_658d8e9bb3629a 7,18-20,23-36,75-78,81-82,91,94-96,100-101,105-106,110,113-114
+typescript/openai/codex-sdk/.env.example
+  s_a7059053b34d33::t_9758ba3105405c 1
+typescript/openai/codex-sdk/README.md
+  s_a7059053b34d33::t_2b609d987a7fbe 5,8-9,15,25,50-54,58,60,62,75-77,84,87-88,91-92,96,110-114,122-123,137
+typescript/openai/codex-sdk/agent/index.ts
+  s_a7059053b34d33::t_0f84a923f0130e 23,76
+typescript/openai/codex-sdk/package.json
+  s_a7059053b34d33::t_5bad1acf51f315 23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2d4582fcb346558d3eb8603b34b881a16169c03b",
+  "prompts": {},
+  "sessions": {
+    "s_a7059053b34d33": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d8042c579ffeAuZbnJpE44bAoV",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
