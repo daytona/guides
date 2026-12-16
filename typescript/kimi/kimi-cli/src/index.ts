@@ -73,8 +73,10 @@ async function main() {
     // `--user` installs into the sandbox user's home even as root, so the version
     // check can use the absolute path `$HOME/.local/bin/kimi` (where pip's user
     // install drops the entrypoint) and does not depend on the sandbox shell's PATH.
+    // kimi-cli 1.52.0 only prints a deprecation notice in favor of the new Kimi Code
+    // CLI, so the install pins 1.51.0, the last release that runs prompts.
     console.log('Installing Kimi CLI...')
-    const install = await sandbox.exec('pip install --user kimi-cli')
+    const install = await sandbox.exec('pip install --user kimi-cli==1.51.0')
     if (install.exitCode !== 0) {
       throw new Error('Error installing Kimi CLI: ' + install.output)
     }
