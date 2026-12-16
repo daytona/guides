@@ -39,18 +39,20 @@ cd guides/typescript/convex/ai-app-builder
 npm install
 ```
 
-Start a Convex dev deployment (creates a free local/anonymous deployment on first run — or log in at the prompt to use a cloud dev deployment; all steps are identical either way):
+Start a Convex dev deployment. The first run creates a free local/anonymous deployment — or log in at the prompt to use a cloud dev deployment; the steps are the same either way. `DAYTONA_API_KEY` is declared as a required env var in `convex/convex.config.ts` and passed into the Daytona component, so this first push stops until the key is set:
 
 ```bash
 npx convex dev --once
 ```
 
-Set the API keys on the deployment (they're used by Convex actions, never exposed to the browser):
+Set the API keys on the deployment (Convex actions read them; the browser never sees them). `DAYTONA_API_KEY` has to be set before the deployment will push. `OPENAI_API_KEY` is read from `process.env` when a build runs:
 
 ```bash
 npx convex env set DAYTONA_API_KEY dtn_...
 npx convex env set OPENAI_API_KEY sk-...
 ```
+
+`npm run dev` (below) pushes again once the key is set.
 
 ## Run
 
@@ -67,7 +69,7 @@ Refresh the page mid-build: the timeline keeps going. That's the Convex part.
 ```
 ai-app-builder/
 ├── convex/
-│   ├── convex.config.ts   # installs the Daytona component (app.use(daytona))
+│   ├── convex.config.ts   # installs the Daytona component and passes DAYTONA_API_KEY
 │   ├── schema.ts          # apps table — one row per generated app
 │   ├── apps.ts            # reactive list query + status-patch mutations
 │   ├── builder.ts         # build & iterate actions: LLM → sandbox pipeline
@@ -80,6 +82,8 @@ ai-app-builder/
 ```
 
 ## Component APIs used
+
+`convex/convex.config.ts` installs the component and passes `DAYTONA_API_KEY` into it (`app.use(daytona, { env: { DAYTONA_API_KEY: app.env.DAYTONA_API_KEY } })`). That registration is what `@daytona/convex` 2.x documents: components cannot read the app's env vars. The calls below are unchanged from 1.x — same names and arguments. Synchronous calls also forward the deployment's `DAYTONA_API_KEY`. Optional `DAYTONA_API_URL` (self-hosted Daytona; default `https://app.daytona.io/api`) does not need to be passed down; the client forwards it on each call.
 
 | Call | Purpose |
 | --- | --- |
