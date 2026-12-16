@@ -87,7 +87,7 @@ The two-agent system follows this workflow:
             │
             ▼
 ┌─────────────────────────┐
-│  Project Manager Agent  │ (Local - Claude Sonnet 4) [GREEN OUTPUT]
+│  Project Manager Agent  │ (Local - Claude Sonnet 5.5) [GREEN OUTPUT]
 │  - Plans tasks          │
 │  - Delegates work       │
 │  - Reviews outputs      │
