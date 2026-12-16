@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": ">=0.132.0",
+    "@anthropic-ai/sdk": "^1.21.0",
     "@daytona/claude-toolsets": "^2.0.1",
     "@daytona/sdk": "2.1.0"
   },
