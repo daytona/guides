@@ -20,6 +20,7 @@ import type {
   Usage,
 } from '@openai/codex-sdk'
 import fs from 'fs/promises'
+import { homedir } from 'os'
 
 // Convert output from the agent to a printable string
 function toolCallToString(item: ThreadItem): string {
@@ -72,7 +73,7 @@ async function main(): Promise<void> {
 
   // Configure Codex options
   const options: ThreadOptions = {
-    workingDirectory: '/home/daytona',
+    workingDirectory: homedir(),
     skipGitRepoCheck: true,
     sandboxMode: 'danger-full-access',
   }

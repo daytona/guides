@@ -4,7 +4,7 @@
  */
 
 import { Daytona } from '@daytona/sdk'
-import { Sandbox } from '@daytona/sdk/v0'
+import type { Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
 import * as readline from 'readline'
 
@@ -12,38 +12,29 @@ import * as readline from 'readline'
 dotenv.config()
 import { renderMarkdown } from './utils'
 
-// Generate a string of environment variables to prefix a shell command
-function environmentPrefix(variables: Record<string, string>): string {
-  const b64 = (v: string) => Buffer.from(v, 'utf8').toString('base64')
-  return Object.entries(variables)
-    .map(([name, value]) => `${name}="$(printf '%s' '${b64(value)}' | base64 --decode)"`)
-    .join(' ')
-}
-
 async function processPrompt(prompt: string, sandbox: Sandbox): Promise<void> {
   console.log('Thinking...')
 
-  // Create a session to stream the agent output
-  const sessionId = `codex-session-${Date.now()}`
-  await sandbox.process.createSession(sessionId)
-
-  // Run the agent asynchronously, passing the prompt and OpenAI API key
-  const command = await sandbox.process.executeSessionCommand(sessionId, {
-    command: `${environmentPrefix({ PROMPT: prompt })} npm exec --prefix /tmp/agent tsx -- /tmp/agent/index.ts`,
-    runAsync: true,
+  // Run the agent as a background process, passing the prompt in its environment
+  const agent = await sandbox.process.start('npm exec --prefix /tmp/agent tsx -- /tmp/agent/index.ts', {
+    env: { PROMPT: prompt },
   })
 
-  // Stream agent output as it arrives
-  if (!command.cmdId) throw new Error('Failed to start agent command in sandbox')
-  await sandbox.process.getSessionCommandLogs(
-    sessionId,
-    command.cmdId,
-    (stdout: string) => console.log(renderMarkdown(stdout.trim())),
-    (stderr: string) => console.error(stderr.trim()),
-  )
+  // Stream agent output as it arrives, until the agent process exits
+  for await (const event of agent.streamLogs()) {
+    if (event.type !== 'log') continue
+    const text = event.frame.data.trim()
+    if (!text) continue
+    if (event.frame.channel === 'stderr') console.error(text)
+    else console.log(renderMarkdown(text))
+  }
 
-  // Delete the session
-  await sandbox.process.deleteSession(sessionId)
+  // Expose the web services the agent started, so their preview URLs open
+  // (private: the browser asks you to sign in to Daytona)
+  const { items: listeningPorts } = await sandbox.ports.list()
+  for (const port of listeningPorts) {
+    if (port >= 3000 && port <= 9999) await sandbox.ports.expose(port)
+  }
 }
 
 async function main() {
@@ -82,10 +73,14 @@ async function main() {
 
   try {
     console.log('Creating sandbox...')
-    sandbox = await daytona.v0.create({
-      envVars: {
+    // The agent needs Node.js, so the sandbox runs from the official Node.js image
+    const image = await daytona.v2.images.pull('node:22-bookworm')
+    sandbox = await daytona.v2.create(image.id, {
+      env: {
         OPENAI_API_KEY: process.env.SANDBOX_OPENAI_API_KEY || '',
       },
+      // Delete the sandbox after one hour, even if the cleanup handler never runs
+      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
     })
 
     // Register cleanup handler on process exit
@@ -94,25 +89,30 @@ async function main() {
     // Create the URL pattern for Daytona preview links
     // This is a URL where PORTNUMBER is a placeholder for the port number
     // We first generate a preview link with the dummy port 1234, then replace it with PORTNUMBER
-    const previewLink = await sandbox.getPreviewLink(1234)
+    const previewLink = await sandbox.ports.previewLink(1234)
     const previewUrlPattern = previewLink.url.replace(/1234/, 'PORTNUMBER')
+
+    // Resolve the home directory of the sandbox user (root: /root)
+    const home = (await sandbox.exec('printf %s "$HOME"')).stdout
 
     // Configure the Codex system prompt
     const systemPrompt = [
       'You are running in a Daytona sandbox.',
-      'Use the /home/daytona directory instead of /workspace for file operations.',
+      `Use the ${home} directory instead of /workspace for file operations.`,
+      'Run services on a port between 3000 and 9999.',
       `When running services on localhost, they will be accessible as: ${previewUrlPattern}`,
     ].join(' ')
     const config = `developer_instructions = "${systemPrompt}"`
-    await sandbox.fs.createFolder('.codex', '755')
-    await sandbox.fs.uploadFile(Buffer.from(config, 'utf8'), '.codex/config.toml')
+    await sandbox.fs.mkdir(`${home}/.codex`)
+    await sandbox.fs.writeText(`${home}/.codex/config.toml`, config)
 
     // Upload the Node.js agent package into a temporary directory in the sandbox
     console.log('Installing Codex agent in sandbox...')
-    await sandbox.fs.createFolder('/tmp/agent', '755')
+    await sandbox.fs.mkdir('/tmp/agent')
     await sandbox.fs.uploadFile('./agent/index.ts', '/tmp/agent/index.ts')
     await sandbox.fs.uploadFile('./agent/package.json', '/tmp/agent/package.json')
-    await sandbox.process.executeCommand('npm install --prefix /tmp/agent')
+    const install = await sandbox.exec('npm install --prefix /tmp/agent', { executionTimeoutSeconds: 300 })
+    if (install.exitCode !== 0) throw new Error(`Failed to install the agent: ${install.stderr}`)
 
     // Set up readline interface for user input
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
