@@ -83,7 +83,7 @@ ai-app-builder/
 
 ## Component APIs used
 
-`convex/convex.config.ts` installs the component and passes `DAYTONA_API_KEY` into it (`app.use(daytona, { env: { DAYTONA_API_KEY: app.env.DAYTONA_API_KEY } })`). That registration is what `@daytona/convex` 2.x documents: components cannot read the app's env vars. The calls below are unchanged from 1.x — same names and arguments. Synchronous calls also forward the deployment's `DAYTONA_API_KEY`. Optional `DAYTONA_API_URL` (self-hosted Daytona; default `https://app.daytona.io/api`) does not need to be passed down; the client forwards it on each call.
+`convex/convex.config.ts` installs the component and passes `DAYTONA_API_KEY` into it (`app.use(daytona, { env: { DAYTONA_API_KEY: app.env.DAYTONA_API_KEY } })`). That registration is what `@daytona/convex` 2.x documents: components cannot read the app's env vars. The calls below are unchanged from 1.x — same names and arguments. Synchronous calls also forward the deployment's `DAYTONA_API_KEY`. Optional `DAYTONA_API_URL` (self-hosted Daytona; default `https://app.daytona.io/api`) is set on the deployment with `npx convex env set DAYTONA_API_URL https://your-daytona-host/api`. It is not passed down in `convex.config.ts`; the client forwards the deployment value on each call. A value in a local `.env` file is not read by Convex actions.
 
 | Call | Purpose |
 | --- | --- |
