@@ -6,9 +6,9 @@ requires-python = ">=3.10"
 dependencies = [
     "daytona-claude-toolsets>=1,<2",
     # `draw.py` imports `daytona` itself, so it is declared here rather than relied on as a
-    # transitive dependency. 2.1.0 lies inside the `>=2,<3` range `daytona-claude-toolsets` 1.x
+    # transitive dependency. 2.15.0 lies inside the `>=2,<3` range `daytona-claude-toolsets` 1.x
     # requires, so the two cannot disagree.
-    "daytona[v0-sdk]==2.1.0",
+    "daytona[v0-sdk]==2.15.0",
     # Floor: the first release that ships `anthropic.tools.computer` (computer_toolset_20260801).
     "anthropic>=1.12.0",
 ]

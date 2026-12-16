@@ -14,7 +14,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": ">=0.132.0",
     "@daytona/claude-toolsets": "^2.0.1",
-    "@daytona/sdk": "2.1.0"
+    "@daytona/sdk": "2.15.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
