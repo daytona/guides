@@ -5,10 +5,10 @@
 
 import { anthropic } from '@ai-sdk/anthropic'
 import { Daytona } from '@daytona/sdk'
-import { Sandbox } from '@daytona/sdk/v0'
+import { ImageBuilder } from '@daytona/sdk/v2'
+import type { Sandbox } from '@daytona/sdk/v2'
 import { ToolLoopAgent, stepCountIs, tool } from 'ai'
-import { writeFileSync } from 'fs'
-import { randomUUID } from 'node:crypto'
+import { statSync } from 'fs'
 import * as dotenv from 'dotenv'
 import { z } from 'zod'
 
@@ -16,12 +16,16 @@ dotenv.config()
 
 const MODEL = anthropic('claude-sonnet-4-6')
 
+// Python with matplotlib for the charts. ipykernel lets Daytona's code interpreter use this
+// Python directly; TypeScript and JavaScript run in the interpreter's Deno kernel.
+const SANDBOX_IMAGE = ImageBuilder.debianSlim('3.12').pipInstall('ipykernel', 'matplotlib')
+
 const INSTRUCTIONS = `You are a careful, methodical performance research assistant running in a Linux sandbox.
 
 Benchmark methodology:
 - Warm up before timing (run a few untimed iterations first).
 - Use >= 100,000 inner iterations per timing cell unless the workload is heavy.
-- Use each language's high-resolution timer (e.g., time.perf_counter() in Python, performance.now() in Node).
+- Use each language's high-resolution timer (e.g., time.perf_counter() in Python, performance.now() in TypeScript/JavaScript).
 - Repeat 5-7 times and report the median.
 - Vary at least one axis (input size, hit rate, etc.).
 - Be honest about surprising results. Acknowledge measurement noise.`
@@ -49,7 +53,11 @@ async function main(): Promise<void> {
 
   try {
     console.log('Creating sandbox...')
-    sandbox = await daytona.v0.create()
+    // The first run builds the image (about a minute); later runs reuse it
+    sandbox = await daytona.v2.createFromBuild(SANDBOX_IMAGE, {
+      // Delete the sandbox after 30 minutes, even if the cleanup below never runs
+      lifecyclePolicy: { timeoutSeconds: 30 * 60, onTimeout: 'delete' },
+    })
 
     // Five tools that wrap Daytona primitives. Each has a single, non-overlapping
     // job so the agent never has to choose between two paths for the same goal:
@@ -61,31 +69,22 @@ async function main(): Promise<void> {
         language: z.enum(['python', 'javascript', 'typescript']).describe('Language of the code.'),
       }),
       execute: async ({ code, language }) => {
-        const ext = { python: 'py', javascript: 'js', typescript: 'ts' }[language]
-        const path = `/tmp/_run_${randomUUID()}.${ext}`
-        await sandbox!.fs.uploadFile(Buffer.from(code, 'utf-8'), path)
-        const cmd = {
-          python: `python3 ${path}`,
-          javascript: `node ${path}`,
-          typescript:
-            `ts-node --transpile-only --skipProject ` +
-            `--compilerOptions '{"module":"commonjs","moduleResolution":"node"}' ` +
-            path,
-        }[language]
-        const r = await sandbox!.process.executeCommand(cmd)
-        return { exitCode: r.exitCode, output: r.result }
+        // isolated: each call runs in a fresh interpreter, like a standalone script
+        const r = await sandbox!.runCode(code, { language, isolated: true, timeoutSeconds: 300 })
+        const error = r.error ? `${r.error.name}: ${r.error.value}\n` : ''
+        return { exitCode: r.process.exitCode, output: r.logs.stdout + r.logs.stderr + error }
       },
     })
 
     const runCommand = tool({
       description:
-        'Execute a bash shell command in the sandbox. Use for installing packages (pip, npm), running shell utilities (ls, head, wc, find), or chaining commands with pipes.',
+        'Execute a bash shell command in the sandbox. Use for installing packages (pip), running shell utilities (ls, head, wc, find), or chaining commands with pipes.',
       inputSchema: z.object({
         command: z.string().describe('Shell command to execute.'),
       }),
       execute: async ({ command }) => {
-        const r = await sandbox!.process.executeCommand(command)
-        return { exitCode: r.exitCode, output: r.result }
+        const r = await sandbox!.exec(command, { executionTimeoutSeconds: 300 })
+        return { exitCode: r.exitCode, output: r.output }
       },
     })
 
@@ -97,7 +96,7 @@ async function main(): Promise<void> {
         content: z.string().describe('UTF-8 text content to write.'),
       }),
       execute: async ({ path, content }) => {
-        await sandbox!.fs.uploadFile(Buffer.from(content, 'utf-8'), path)
+        await sandbox!.fs.writeText(path, content)
         return { path, bytes: Buffer.byteLength(content, 'utf-8') }
       },
     })
@@ -108,8 +107,7 @@ async function main(): Promise<void> {
         path: z.string().describe('Absolute path of the file to read.'),
       }),
       execute: async ({ path }) => {
-        const buf = await sandbox!.fs.downloadFile(path)
-        return { content: buf.toString('utf-8') }
+        return { content: await sandbox!.fs.readText(path) }
       },
     })
 
@@ -121,9 +119,8 @@ async function main(): Promise<void> {
         localPath: z.string().describe('Path on the local filesystem to write the downloaded bytes to.'),
       }),
       execute: async ({ remotePath, localPath }) => {
-        const buf = await sandbox!.fs.downloadFile(remotePath)
-        writeFileSync(localPath, buf)
-        return { localPath, bytes: buf.length }
+        await sandbox!.fs.downloadFile(remotePath, localPath)
+        return { localPath, bytes: statSync(localPath).size }
       },
     })
 
