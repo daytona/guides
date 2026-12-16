@@ -18,7 +18,7 @@
     "node": ">=22.15.0"
   },
   "dependencies": {
-    "@daytona/sdk": "2.1.0",
+    "@daytona/sdk": "2.15.0",
     "@mastra/core": "^1.21.0",
     "@mastra/fastembed": "^1.0.1",
     "@mastra/libsql": "^1.7.3",
@@ -26,6 +26,7 @@
     "@mastra/mcp": "^1.4.1",
     "@mastra/memory": "^1.13.0",
     "@mastra/observability": "^1.7.1",
+    "@opentelemetry/api": "^1.10.0",
     "zod": "^3.25.76"
   },
   "devDependencies": {

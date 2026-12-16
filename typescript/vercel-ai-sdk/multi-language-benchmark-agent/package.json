@@ -24,7 +24,7 @@
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^3.0.78",
-    "@daytona/sdk": "2.1.0",
+    "@daytona/sdk": "2.15.0",
     "ai": "^6.0.190",
     "dotenv": "^16.3.1",
     "zod": "^4.1.8"
