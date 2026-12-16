@@ -1,0 +1,25 @@
+typescript/vercel-ai-sdk/multi-language-benchmark-agent/.env.example
+  s_a7059053b34d33::t_9a299d143e3803 1
+typescript/vercel-ai-sdk/multi-language-benchmark-agent/README.md
+  s_a7059053b34d33::t_9afb43988b82c8 5,10,23,52-53,136
+typescript/vercel-ai-sdk/multi-language-benchmark-agent/package.json
+  s_a7059053b34d33::t_4e6bf305c880eb 27
+typescript/vercel-ai-sdk/multi-language-benchmark-agent/src/index.ts
+  s_a7059053b34d33::t_a6cdea9231f8c6 8-9,11,19-22,28,56-60,72-75,81,86-87,99,110,122-123
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b4a301137dc0bc2f9d1089168e6766f5a50e0dd5",
+  "prompts": {},
+  "sessions": {
+    "s_a7059053b34d33": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d8042c579ffeAuZbnJpE44bAoV",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
