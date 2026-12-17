@@ -4,7 +4,7 @@
 
 DSPy's [RLM (Recursive Language Model)](https://dspy.ai/) module gives an LLM a Python REPL. The LLM writes code, executes it, sees the output, and repeats — building up state across iterations until it calls `SUBMIT()` with a final answer. Within that code, the LLM can also call `llm_query()` to invoke sub-LLM reasoning (the "recursive" part), mixing procedural computation with natural-language understanding.
 
-`DaytonaInterpreter` is a `CodeInterpreter` backend that runs all of this inside a Daytona cloud sandbox, so LLM-generated code never executes on the host.
+`DaytonaInterpreter` is a `CodeInterpreter` backend that runs all of this inside a Daytona cloud sandbox, so LLM-generated code never executes on the host. It uses the Daytona v2 API (`daytona.v2`) of the `daytona` version this guide pins.
 
 ## Features
 
@@ -13,7 +13,7 @@ DSPy's [RLM (Recursive Language Model)](https://dspy.ai/) module gives an LLM a 
 - **Sub-LLM calls:** `llm_query()` and `llm_query_batched()` are bridged into the sandbox, letting generated code invoke nested LLM reasoning
 - **Custom tools:** Host-side Python functions (database queries, APIs, etc.) can be passed into the sandbox through a broker server
 - **Typed SUBMIT:** Output fields can have explicit types so the LLM knows the expected schema
-- **Context manager:** `DaytonaInterpreter` supports `with` for automatic cleanup
+- **Context manager:** `DaytonaInterpreter` supports `with` for automatic cleanup, and the sandbox is deleted after one hour even if cleanup never runs
 
 ## Requirements
 
@@ -21,7 +21,7 @@ DSPy's [RLM (Recursive Language Model)](https://dspy.ai/) module gives an LLM a 
 
 ## Environment Variables
 
-- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
+- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.com/dashboard/keys)
 - `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, or `ANTHROPIC_API_KEY`: Required for your LLM provider (depending on which model you use)
 
 ## Getting Started
@@ -72,7 +72,9 @@ Each RLM call runs an iterative loop:
 4. The output (stdout, errors, or a final result) is appended to the REPL history
 5. Steps 1–4 repeat until the code calls `SUBMIT()` or the iteration limit is reached
 
-State persists across iterations — variables, imports, and function definitions all carry over. This lets the LLM explore data incrementally, inspect intermediate results with `print()`, and refine its approach before committing a final answer.
+State persists across iterations — variables, imports, and function definitions all carry over. This lets the LLM explore data incrementally, inspect intermediate results with `print()`, and refine its approach before committing a final answer. The code runs in a Daytona [interpreter context](https://www.daytona.com/docs/code-execution) that the interpreter creates when it starts: Python state of its own that lives until `shutdown()`.
+
+The sandbox boots from the default image (Python 3.12 with the standard library and `pip`), so the generated code can import any standard library module; other packages have to be installed with `pip` first.
 
 ```
          ┌──────────────────────────────────┐
@@ -120,9 +122,9 @@ These functions execute on the host (they need LLM API access). `DaytonaInterpre
 
 You can pass host-side functions into the sandbox via the `tools` dict. The interpreter bridges them using a broker server that runs inside the sandbox:
 
-1. A Flask server starts inside the sandbox on port 3000
+1. Flask is installed in the sandbox, and a Flask server starts inside the sandbox on port 3000 as a background process
 2. For each tool, a wrapper function is injected into the sandbox that calls the broker over HTTP
-3. The host polls the broker for pending requests, executes the function, and posts the result back
+3. The host polls the broker through the port's [preview URL](https://www.daytona.com/docs/preview) (authenticated with the preview token), executes the function, and posts the result back
 
 From the LLM's perspective, these look like regular Python functions.
 
@@ -218,6 +220,27 @@ If the LLM never calls `SUBMIT()` within the iteration limit, RLM falls back to 
 
 The broker is a small Flask server inside the sandbox that bridges function calls between the sandbox and the host. It handles both RLM's built-in `llm_query` / `llm_query_batched` and any custom tools you provide. It starts automatically when tools are present.
 
+### Sandbox options
+
+`sandbox_params` takes the keyword arguments of `Daytona().v2.create()`, plus an optional `image`. By default, the sandbox is deleted one hour after it is created, even if `shutdown()` never runs; pass a [`lifecycle_policy`](https://www.daytona.com/docs/lifecycle) for longer runs:
+
+```python
+interpreter = DaytonaInterpreter(
+    sandbox_params={
+        "lifecycle_policy": {"timeout_seconds": 3 * 60 * 60, "on_timeout": "delete"},
+        "labels": {"project": "dspy-rlms"},
+    }
+)
+```
+
+### Async use
+
+`rlm.acall(...)` works too. The interpreter uses Daytona's synchronous client, which refuses calls from inside a running asyncio event loop, so when it is called from async code it runs its Daytona calls on a worker thread.
+
+### DSPy version
+
+This guide pins `dspy` 3.2.1. DSPy 3.3 replaced `dspy.RLM(interpreter=...)` with `interpreter_factory=` and renamed `max_iterations` to `max_iters`, so the examples here do not run on DSPy 3.3 or newer.
+
 ## License
 
 See the main project LICENSE file for details.
@@ -225,5 +248,5 @@ See the main project LICENSE file for details.
 ## References
 
 - [DSPy](https://dspy.ai/) — The framework for programming with foundation models
-- [Daytona](https://www.daytona.io/) — Secure cloud development environments
+- [Daytona](https://www.daytona.com/docs) — Secure and elastic cloud infrastructure built for autonomous agents
 - [Recursive Language Models](https://arxiv.org/abs/2512.24601) — Zhang, Kraska, Khattab
