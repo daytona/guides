@@ -1,0 +1,28 @@
+python/dspy-rlms/daytona_interpreter.py
+  s_509828a9fea4e5::t_207ef517c65451 892-896
+  s_509828a9fea4e5::t_5953f716dea92c 834-835
+  s_509828a9fea4e5::t_4175ff847b7c19 836-838
+  s_509828a9fea4e5::t_649e199ad2f44e 897
+python/dspy-rlms/.env.example
+  s_509828a9fea4e5::t_e03b46d9b5d493 1
+python/dspy-rlms/README.md
+  s_509828a9fea4e5::t_1b17240fea3f46 7,16,24,75-77,125,127,223-239,251
+python/dspy-rlms/pyproject.toml
+  s_509828a9fea4e5::t_1498e8600d8159 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f00a6621eba140f1c454105b61d509a4477639cc",
+  "prompts": {},
+  "sessions": {
+    "s_509828a9fea4e5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d7c4891bdffe6WkGwI99ytfhrd",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
