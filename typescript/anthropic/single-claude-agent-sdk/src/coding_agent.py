@@ -1,9 +1,12 @@
 # Copyright 2025 Daytona Platforms Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-# Note: This module is uploaded to the Daytona sandbox and used inside of the code interpreter.
+# Note: This script is uploaded to the Daytona sandbox and runs there as a background process.
+# It reads one JSON-encoded prompt per line from stdin, streams the agent's response to stdout,
+# and prints TURN_END_MARKER on a line of its own when the agent is ready for the next prompt.
 
 import os
+import json
 import logging
 import sys
 import asyncio
@@ -14,23 +17,16 @@ from claude_agent_sdk import ClaudeSDKClient, ClaudeAgentOptions, AssistantMessa
 # Suppress INFO level logging from claude_agent_sdk
 logging.getLogger('claude_agent_sdk').setLevel(logging.WARNING)
 
-# Helper to run async functions synchronously
-def run_sync(coro):
-    loop = asyncio.get_event_loop()
-    return loop.run_until_complete(coro)
-
-# Set up a global event loop
-loop = asyncio.new_event_loop()
-asyncio.set_event_loop(loop)
+TURN_END_MARKER = "__AGENT_TURN_END__"
 
 # Generate a system prompt for the agent
 system_prompt = """
 You are running in a Daytona sandbox.
-Use the /home/daytona directory instead of /workspace for file operations.
-Your public preview URL for port 80 is: {}.
+Use the {} directory instead of /workspace for file operations.
+Your preview URL for port 80 is: {}.
 This is an example of the preview URL format.
 When you start other services, they will follow the same pattern on other ports.
-""".format(os.environ.get('PREVIEW_URL', ''))
+""".format(os.path.expanduser('~'), os.environ.get('PREVIEW_URL', ''))
 
 # Create an agent instance
 client = ClaudeSDKClient(
@@ -40,13 +36,6 @@ client = ClaudeSDKClient(
     system_prompt=system_prompt
   )
 )
-
-# Initialize the client
-async def init_client():
-  await client.__aenter__()
-  print("Agent SDK is ready.")
-
-run_sync(init_client())
 
 # Run a query and stream the response
 async def run_query(prompt):
@@ -64,6 +53,25 @@ async def run_query(prompt):
           sys.stdout.write(f"🔨 {block.name}\n")
           sys.stdout.flush()
 
-# Synchronous wrapper for run_query
-def run_query_sync(prompt):
-  return run_sync(run_query(prompt))
+# Signal the main program that the agent is ready for the next prompt
+def end_turn():
+  print(TURN_END_MARKER, flush=True)
+
+async def main():
+  # Initialize the client; it keeps the conversation across prompts
+  async with client:
+    print("Agent SDK is ready.", flush=True)
+    end_turn()
+    loop = asyncio.get_running_loop()
+    while True:
+      # Wait for the next prompt without blocking the event loop
+      line = await loop.run_in_executor(None, sys.stdin.readline)
+      if not line:
+        break
+      try:
+        await run_query(json.loads(line))
+      except Exception as e:
+        print(f"Error: {e}", flush=True)
+      end_turn()
+
+asyncio.run(main())
