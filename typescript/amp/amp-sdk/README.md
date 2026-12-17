@@ -76,6 +76,7 @@ This example uses a PTY (pseudo-terminal) to stream output from Amp CLI, running
 3. Follow-up prompts: Run `amp --dangerously-allow-all --stream-json -m medium -x "prompt" threads continue <thread-id>`
 4. If the thread ID isn't captured from the stream, fall back to parsing `amp threads list` text output
 5. Each command streams JSON output for real-time display of assistant messages and tool usage
+6. After each command, a `printf` reports Amp's exit code as one more JSON line, which ends the turn. If Amp exits without a result message (for example on an invalid API key, which it reports as plain text), the turn still ends and Amp's error is shown instead of the session waiting forever
 
 ## Alternative: inject the key as a Daytona Secret
 

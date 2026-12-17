@@ -4,7 +4,7 @@
  */
 
 import { Sandbox, ProcessHandle, PtyDuplex } from '@daytona/sdk/v2'
-import { AmpMessage, AssistantMessage, ResultMessage, UserMessage } from './types.js'
+import { AmpExitMessage, AmpMessage, AssistantMessage, ResultMessage, UserMessage } from './types.js'
 import { renderMarkdown } from './utils.js'
 
 const DEBUG = process.env.DEBUG === '1' || process.env.DEBUG === 'true'
@@ -12,9 +12,13 @@ function debug(...args: unknown[]) {
   if (DEBUG) console.error('[debug]', ...args)
 }
 
-// Terminal control sequences, such as the ESC[?2004l (bracketed paste off) that the PTY
-// shell's line editor writes right before a command's first line of output
-const CONTROL_SEQUENCE = /\u001b\[[0-9;?]*[A-Za-z]/g
+// Terminal control sequences (CSI), such as the ESC[?2004l (bracketed paste off) that the
+// PTY shell's line editor writes right before a command's first line of output, or the
+// ESC[=0u keyboard-mode reset a CLI can write as it exits, just before the next line
+const CONTROL_SEQUENCE = /\u001b\[[0-?]*[ -\/]*[@-~]/g
+const BRACKETED_PASTE_OFF = '\u001b[?2004l'
+// At most this many lines of the CLI's plain-text output are shown for a failed turn
+const MAX_PLAIN_LINES = 20
 
 // Formats a tool call for display (Amp uses cmd, path, file_path, command, etc.)
 function formatToolUse(block: { name: string; input?: Record<string, unknown> }): string {
@@ -37,6 +41,12 @@ export class AmpSession {
   private pty: { handle: ProcessHandle; connection: PtyDuplex } | null = null
   private buffer = ''
   private onResponseComplete?: () => void
+  // Whether the current command has emitted its result message
+  private turnEnded = false
+  // Non-JSON lines Amp printed in the current command, shown if it exits without a result
+  // message. Collection starts at ESC[?2004l, so the shell's echo of the command line is
+  // left out; it stays null if the shell never writes that sequence
+  private plainOutput: string[] | null = null
 
   // workDir is the directory every Amp command runs in: the sandbox user's home directory
   constructor(
@@ -108,6 +118,7 @@ export class AmpSession {
       // Result message at end
       if (parsed.type === 'result') {
         const msg = parsed as ResultMessage
+        this.turnEnded = true
         if (msg.is_error) {
           if (msg.error?.includes('require paid credits')) {
             console.error('\n❌ Amp execute mode requires paid credits. Please add credits at https://ampcode.com/pay')
@@ -115,12 +126,25 @@ export class AmpSession {
           }
           process.stdout.write(`\n❌ Error: ${msg.error}`)
         }
+        return
+      }
+
+      // Not an Amp message: the exit code line printed after each command. If Amp exited
+      // without a result message (for example on an invalid API key, which it reports as
+      // plain text), the turn still ends here instead of hanging, with Amp's own output
+      if (parsed.type === 'amp_exit') {
+        if (!this.turnEnded) {
+          const code = (parsed as AmpExitMessage).code
+          const output = (this.plainOutput ?? []).slice(-MAX_PLAIN_LINES).join('\n')
+          process.stdout.write(`\n❌ Error: amp exited with code ${code}${output ? `:\n${output}` : ''}\n`)
+        }
         // Signal that the response is complete
         this.onResponseComplete?.()
       }
     } catch {
-      // Not valid JSON, ignore
+      // Not valid JSON: keep it in case Amp exits without a result message
       debug('invalid JSON line:', line)
+      if (line.trim()) this.plainOutput?.push(line.trim())
     }
   }
 
@@ -134,6 +158,8 @@ export class AmpSession {
     this.buffer = lines.pop() || ''
     // Process each complete line
     for (const line of lines.filter((l) => l.trim())) {
+      // Amp's own output starts after the shell turns bracketed paste off
+      if (line.includes(BRACKETED_PASTE_OFF)) this.plainOutput = []
       // Strip control sequences so the first line of each command still parses as JSON
       this.handleJsonLine(line.replace(CONTROL_SEQUENCE, ''))
     }
@@ -144,13 +170,18 @@ export class AmpSession {
     const command = ['amp', '--dangerously-allow-all', '--stream-json', '-m medium', ...args].join(' ')
     debug('running:', command)
 
-    // Send command to the PTY's shell, which runs in workDir
-    this.pty!.connection.write(`${command}\n`)
-
-    // Wait for the response to complete (signaled by result message)
-    await new Promise<void>((resolve) => {
+    // Register the completion handler before sending, so a fast command can't finish
+    // before anything is listening for it
+    this.turnEnded = false
+    this.plainOutput = null
+    const commandDone = new Promise<void>((resolve) => {
       this.onResponseComplete = resolve
     })
+
+    // Send command to the PTY's shell, which runs in workDir. The printf runs however amp
+    // exits and reports its exit code as an amp_exit line, which ends the turn
+    this.pty!.connection.write(`${command}; printf '{"type":"amp_exit","code":%d}\\n' $?\n`)
+    await commandDone
   }
 
   // Fallback: get most recent thread ID by parsing `amp threads list` text output
