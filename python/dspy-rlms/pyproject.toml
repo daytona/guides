@@ -5,7 +5,7 @@ description = "DSPy Recursive Language Models with Daytona sandboxed code execut
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "dspy>=2.6.0",
+    "dspy==3.2.1",
     "daytona[v0-sdk]==2.1.0",
     "python-dotenv>=1.0.0",
 ]

@@ -218,6 +218,10 @@ If the LLM never calls `SUBMIT()` within the iteration limit, RLM falls back to 
 
 The broker is a small Flask server inside the sandbox that bridges function calls between the sandbox and the host. It handles both RLM's built-in `llm_query` / `llm_query_batched` and any custom tools you provide. It starts automatically when tools are present.
 
+### DSPy version
+
+This guide pins `dspy` 3.2.1. DSPy 3.3 replaced `dspy.RLM(interpreter=...)` with `interpreter_factory=` and renamed `max_iterations` to `max_iters`, so the examples here do not run on DSPy 3.3 or newer.
+
 ## License
 
 See the main project LICENSE file for details.
