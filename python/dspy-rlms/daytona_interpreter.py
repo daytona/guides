@@ -1,6 +1,7 @@
 # Copyright Daytona Platforms Inc.
 # SPDX-License-Identifier: Apache-2.0
 
+import asyncio
 import inspect
 import json
 import keyword
@@ -10,13 +11,19 @@ import threading
 import time
 import urllib.error
 import urllib.request
-import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, Callable
 
 from dspy.primitives.code_interpreter import CodeInterpreterError, FinalOutput
 
 logger = logging.getLogger(__name__)
+
+# Default lifetime of the sandbox: Daytona deletes it after this many seconds, even if
+# shutdown() never runs. Pass lifecycle_policy in sandbox_params to change it.
+_DEFAULT_LIFECYCLE_POLICY = {"timeout_seconds": 60 * 60, "on_timeout": "delete"}
+
+# Where the broker server code is written in the sandbox
+_BROKER_SERVER_PATH = "/tmp/broker_server.py"
 
 
 # =============================================================================
@@ -257,7 +264,8 @@ class DaytonaInterpreter:
         Args:
             tools: Dictionary mapping tool names to callable functions.
             output_fields: List of output field definitions for typed SUBMIT signature.
-            sandbox_params: Optional parameters to pass to Daytona sandbox creation.
+            sandbox_params: Optional keyword arguments for ``Daytona().v2.create()``, plus an
+                optional ``image``. Without ``lifecycle_policy``, the sandbox is deleted after one hour.
             max_concurrent_tool_calls: Maximum host-side parallel tool workers.
             tool_claim_lease_seconds: Claim lease duration used by broker recovery.
             max_retries: Max attempts for transient errors (e.g. WebSocket drops).
@@ -281,12 +289,11 @@ class DaytonaInterpreter:
         self._sandbox = None
         self._context = None
         self._initialized = False
-        self._session_execute_request = None
 
         # Broker-related state
-        self._broker_url = None  # Preview URL for broker (e.g., https://xxx.preview.daytona.work)
+        self._broker_url = None  # Preview URL for broker (e.g., https://3000-xxx.daytonaproxy03.net)
         self._broker_token = None  # Auth token for preview URL
-        self._broker_session_id = None  # Session ID for the broker process
+        self._broker_process = None  # Handle of the broker process
 
         # Track which tools have been injected into the sandbox so we can
         # detect when RLM (or the user) adds new ones after start().
@@ -300,16 +307,37 @@ class DaytonaInterpreter:
     def _final_output_marker(self) -> str:
         return "__DSPY_FINAL_OUTPUT__"
 
+    @staticmethod
+    def _in_event_loop() -> bool:
+        """Return True if this thread runs an asyncio event loop (e.g. under RLM.acall)."""
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return False
+        return True
+
+    @staticmethod
+    def _run_in_thread(func: Callable[..., Any], *args: Any) -> Any:
+        """Run func on a worker thread and wait for its result.
+
+        The synchronous Daytona client refuses calls made from a thread that runs an
+        asyncio event loop, so calls from async code are moved to a worker thread.
+        """
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            return executor.submit(func, *args).result()
+
     def start(self) -> None:
         """Initialize the Daytona sandbox and interpreter context."""
+        if self._in_event_loop():
+            return self._run_in_thread(self._start)
+        return self._start()
+
+    def _start(self) -> None:
         if self._initialized:
             return
 
         try:
             from daytona import Daytona  # pylint: disable=import-outside-toplevel
-            from daytona.v0 import SessionExecuteRequest  # pylint: disable=import-outside-toplevel
-
-            self._session_execute_request = SessionExecuteRequest
         except ImportError as exc:
             raise CodeInterpreterError(
                 "Daytona not installed. Install with: pip install -e . (from this guide's directory)\n"
@@ -318,13 +346,15 @@ class DaytonaInterpreter:
 
         logger.info("Creating Daytona sandbox...")
         self._daytona = Daytona()
-        self._sandbox = self._daytona.v0.create(**self.sandbox_params)
+        params = {"lifecycle_policy": _DEFAULT_LIFECYCLE_POLICY, **self.sandbox_params}
+        image = params.pop("image", None)
+        self._sandbox = self._daytona.v2.create(image, **params)
         logger.info("Sandbox created: %s", self._sandbox.id)
 
         try:
-            # Create isolated interpreter context
-            self._context = self._sandbox.code_interpreter.create_context()
-            logger.info("Interpreter context created: %s", self._context.id)
+            # Create an interpreter context: Python state of its own that persists across runs
+            self._context = self._sandbox.interpreter.create_context(language="python")
+            logger.info("Interpreter context created: %s", self._context.context_id)
 
             # Run setup code to define SUBMIT and FinalOutput
             self._run_setup_code()
@@ -343,10 +373,7 @@ class DaytonaInterpreter:
 
     def _run_setup_code(self) -> None:
         """Run initialization code in the sandbox context."""
-        result = self._sandbox.code_interpreter.run_code(
-            _SETUP_CODE,
-            context=self._context,
-        )
+        result = self._context.run(_SETUP_CODE)
         if result.error:
             raise CodeInterpreterError(f"Failed to initialize sandbox: {result.error.value}")
 
@@ -358,10 +385,7 @@ class DaytonaInterpreter:
         if not self.output_fields or self._submit_registered:
             return
         submit_code = self._generate_typed_submit()
-        result = self._sandbox.code_interpreter.run_code(
-            submit_code,
-            context=self._context,
-        )
+        result = self._context.run(submit_code)
         if result.error:
             raise CodeInterpreterError(f"Failed to register SUBMIT: {result.error.value}")
         self._submit_registered = True
@@ -396,32 +420,18 @@ def SUBMIT({", ".join(sig_parts)}):
 
         logger.info("Starting broker server in sandbox...")
 
-        # Write broker server code to sandbox using code_interpreter
-        write_code = f"""
-import os
-broker_code = {repr(_BROKER_SERVER_CODE)}
-with open("/home/daytona/broker_server.py", "w") as f:
-    f.write(broker_code)
-print("Broker server code written")
-"""
-        result = self._sandbox.code_interpreter.run_code(write_code, context=self._context)
-        if result.error:
-            raise CodeInterpreterError(f"Failed to write broker server: {result.error.value}")
+        # Install Flask and write the broker server code to the sandbox
+        install = self._sandbox.exec("python3 -m pip install --quiet flask", execution_timeout=300)
+        if install.exit_code != 0:
+            raise CodeInterpreterError(f"Failed to install Flask: {install.stderr}")
+        self._sandbox.fs.write_text(_BROKER_SERVER_PATH, _BROKER_SERVER_CODE)
 
         # Start broker server as background process
-        self._broker_session_id = f"broker-{uuid.uuid4().hex[:8]}"
-        self._sandbox.process.create_session(self._broker_session_id)
-        self._sandbox.process.execute_session_command(
-            self._broker_session_id,
-            self._session_execute_request(
-                command="cd /home/daytona && python broker_server.py",
-                run_async=True,
-            ),
-        )
+        self._broker_process = self._sandbox.process.start(f"python3 {_BROKER_SERVER_PATH}")
 
         # Get preview link for port 3000
-        preview = self._sandbox.get_preview_link(3000)
-        self._broker_url = preview.url
+        preview = self._sandbox.ports.preview_link(3000)
+        self._broker_url = preview.url.rstrip("/")
         self._broker_token = preview.token
         logger.info("Broker preview URL: %s", self._broker_url)
 
@@ -431,7 +441,7 @@ print("Broker server code written")
     def _wait_for_broker_health(self, timeout: float = 30.0) -> None:
         """Poll broker health endpoint until ready."""
         url = f"{self._broker_url}/health"
-        headers = {"x-daytona-preview-token": self._broker_token}
+        headers = {"X-Daytona-Preview-Token": self._broker_token}
 
         start_time = time.time()
         while time.time() - start_time < timeout:
@@ -462,10 +472,7 @@ print("Broker server code written")
             if not tool_name.isidentifier() or keyword.iskeyword(tool_name):
                 raise CodeInterpreterError(f"Invalid tool name: '{tool_name}'")
             wrapper_code = self._generate_tool_wrapper(tool_name, tool_func)
-            result = self._sandbox.code_interpreter.run_code(
-                wrapper_code,
-                context=self._context,
-            )
+            result = self._context.run(wrapper_code)
             if result.error:
                 raise CodeInterpreterError(f"Failed to inject tool '{tool_name}': {result.error.value}")
             self._injected_tools.add(tool_name)
@@ -534,7 +541,7 @@ print("Broker server code written")
 
     def _poll_and_execute_tools(self, code_done_event: threading.Event) -> None:
         """Poll for pending tool requests and execute them on the host."""
-        headers = {"x-daytona-preview-token": self._broker_token}
+        headers = {"X-Daytona-Preview-Token": self._broker_token}
         lease_seconds = self.tool_claim_lease_seconds
 
         def fetch_pending(max_items: int) -> list[dict[str, Any]]:
@@ -697,8 +704,13 @@ print("Broker server code written")
             CodeInterpreterError: On runtime errors
             SyntaxError: On invalid Python syntax
         """
+        if self._in_event_loop():
+            return self._run_in_thread(self._execute, code, variables)
+        return self._execute(code, variables)
+
+    def _execute(self, code: str, variables: dict[str, Any] | None) -> Any:
         if not self._initialized:
-            self.start()
+            self._start()
 
         if variables:
             code = self._inject_variables(code, variables)
@@ -760,26 +772,9 @@ print("Broker server code written")
 
     def _execute_direct(self, code: str) -> Any:
         """Execute code directly without tool support."""
-        stdout_parts = []
-
-        def on_stdout(msg):
-            stdout_parts.append(msg.output)
-
-        stderr_parts = []
-
-        def on_stderr(msg):
-            stderr_parts.append(msg.output)
-
-        result = self._sandbox.code_interpreter.run_code(
-            code,
-            context=self._context,
-            on_stdout=on_stdout,
-            on_stderr=on_stderr,
-            timeout=0,
-        )
-
-        stdout = "".join(stdout_parts)
-        return self._process_result(result, stdout)
+        # timeout=0 waits until the code finishes
+        result = self._context.run(code, timeout=0)
+        return self._process_result(result, result.logs.stdout)
 
     def _execute_with_tools(self, code: str) -> Any:
         """Execute code with tool polling support."""
@@ -787,27 +782,12 @@ print("Broker server code written")
         execution_result = {"result": None, "stdout": "", "error": None}
         code_done_event = threading.Event()
 
-        stdout_parts = []
-
-        def on_stdout(msg):
-            stdout_parts.append(msg.output)
-
-        stderr_parts = []
-
-        def on_stderr(msg):
-            stderr_parts.append(msg.output)
-
         def run_code():
             try:
-                result = self._sandbox.code_interpreter.run_code(
-                    code,
-                    context=self._context,
-                    on_stdout=on_stdout,
-                    on_stderr=on_stderr,
-                    timeout=0,
-                )
+                # timeout=0 waits until the code finishes
+                result = self._context.run(code, timeout=0)
                 execution_result["result"] = result
-                execution_result["stdout"] = "".join(stdout_parts)
+                execution_result["stdout"] = result.logs.stdout
             except Exception as e:
                 execution_result["error"] = e
             finally:
@@ -851,6 +831,14 @@ print("Broker server code written")
                 raise SyntaxError(f"Invalid Python syntax: {error_value}")
             raise CodeInterpreterError(f"{error_name}: {error_value}")
 
+        # A run that failed without reporting an error: for example, the kernel
+        # stopped (process.reason == "lost") and its state is gone
+        if result.process.exit_code not in (0, None) or result.process.reason != "exited":
+            raise CodeInterpreterError(
+                f"Execution ended ({result.process.reason}, exit code {result.process.exit_code}): "
+                f"{result.logs.stderr.strip()}"
+            )
+
         return stdout.strip() if stdout.strip() else None
 
     def _extract_final_output(self, stdout: str) -> FinalOutput:
@@ -874,17 +862,22 @@ print("Broker server code written")
 
     def shutdown(self) -> None:
         """Release resources and delete the Daytona sandbox."""
-        # Delete broker session if running
-        if self._broker_session_id and self._sandbox:
+        if self._in_event_loop():
+            return self._run_in_thread(self._shutdown)
+        return self._shutdown()
+
+    def _shutdown(self) -> None:
+        # Stop the broker process if running
+        if self._broker_process and self._sandbox:
             try:
-                self._sandbox.process.delete_session(self._broker_session_id)
-                logger.info("Deleted broker session")
+                self._broker_process.kill()
+                logger.info("Stopped broker process")
             except Exception as e:
-                logger.warning("Failed to delete broker session: %s", e)
+                logger.warning("Failed to stop broker process: %s", e)
 
         if self._context and self._sandbox:
             try:
-                self._sandbox.code_interpreter.delete_context(self._context)
+                self._context.close()
                 logger.info("Deleted interpreter context")
             except Exception as e:
                 logger.warning("Failed to delete context: %s", e)
@@ -896,13 +889,19 @@ print("Broker server code written")
             except Exception as e:
                 logger.warning("Failed to delete sandbox: %s", e)
 
+        if self._daytona:
+            try:
+                self._daytona.close()
+            except Exception as e:
+                logger.warning("Failed to close the Daytona client: %s", e)
+
         self._context = None
         self._sandbox = None
         self._daytona = None
         self._initialized = False
         self._broker_url = None
         self._broker_token = None
-        self._broker_session_id = None
+        self._broker_process = None
         self._injected_tools = set()
         self._submit_registered = False
 
