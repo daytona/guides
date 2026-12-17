@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Sandbox } from '@daytona/sdk/v0'
+import { Sandbox, ProcessHandle, PtyDuplex } from '@daytona/sdk/v2'
 import { LettaMessage, ApprovalRequestMessage, ResultMessage, ToolCall } from './types'
 import { renderMarkdown } from './utils'
 
@@ -47,10 +47,14 @@ function formatToolCall(toolCall: any): string {
 export class LettaSession {
   private currentToolCall: ToolCall | null = null
   private buffer = ''
-  private ptyHandle: any
+  private pty: { handle: ProcessHandle; connection: PtyDuplex } | null = null
   private onResponseComplete?: () => void
   private onAgentInitialized?: () => void
   private agentInitialized = false
+  // Output Letta prints before the agent initializes, such as a connection error
+  private startupOutput = ''
+  // Rejects once Letta Code exits, which closes the PTY
+  private exited: Promise<never> = new Promise(() => {})
 
   constructor(private sandbox: Sandbox) {}
 
@@ -119,7 +123,10 @@ export class LettaSession {
         const output = this.handleParsedMessage(JSON.parse(line))
         if (output) process.stdout.write(output)
       } catch (err) {
-        if (!this.agentInitialized) continue
+        if (!this.agentInitialized) {
+          this.startupOutput += line.trim() + '\n'
+          continue
+        }
         console.error('Failed to parse JSON line from Letta:', line, err)
       }
     }
@@ -130,7 +137,7 @@ export class LettaSession {
     console.log('Thinking...')
 
     // Send the user's message to Letta in stream-json format
-    await this.ptyHandle.sendInput(
+    this.pty!.connection.write(
       JSON.stringify({
         type: 'user',
         message: { role: 'user', content: prompt },
@@ -138,38 +145,52 @@ export class LettaSession {
     )
 
     // Wait for the response to complete
-    await new Promise<void>((resolve) => {
-      this.onResponseComplete = resolve
-    })
+    await Promise.race([
+      new Promise<void>((resolve) => {
+        this.onResponseComplete = resolve
+      }),
+      this.exited,
+    ])
 
     console.log('\n')
+  }
+
+  // Reads the PTY output until the terminal closes, when Letta Code exits
+  private async readOutput(connection: PtyDuplex): Promise<void> {
+    try {
+      for await (const data of connection.readable) this.handleData(data)
+    } catch {
+      // The connection closes when the sandbox is deleted
+    }
   }
 
   // Initializes the Letta Code session
   async initialize(systemPrompt: string): Promise<void> {
     console.log('Starting Letta Code...')
 
-    // Create a PTY (pseudo-terminal) for bidirectional communication with Letta
-    this.ptyHandle = await this.sandbox.process.createPty({
-      id: `letta-pty-${Date.now()}`,
-      cols: 120,
-      rows: 30,
-      onData: (data: Uint8Array) => this.handleData(data),
-    })
+    // Run Letta Code from the sandbox user's home directory (/root for the default root user)
+    const home = await this.sandbox.exec('printf %s "$HOME"')
 
-    // Wait for PTY connection
-    await this.ptyHandle.waitForConnection()
-
-    // Start Letta Code command in the PTY with custom system prompt
-    await this.ptyHandle.sendInput(
-      `letta --new --system-custom "${systemPrompt.replace(/"/g, '\\"')}" --input-format stream-json --output-format stream-json --yolo -p\n`,
+    // Start Letta Code with the custom system prompt in a PTY (pseudo-terminal) for
+    // bidirectional communication. The PTY runs the command itself, with no
+    // interactive shell in between.
+    this.pty = await this.sandbox.pty.attach(
+      `letta --new --system-custom "${systemPrompt.replace(/"/g, '\\"')}" --input-format stream-json --output-format stream-json --yolo -p`,
+      { terminal: { cols: 120, rows: 30 }, cwd: home.stdout },
     )
+    this.exited = this.readOutput(this.pty.connection).then(() => {
+      throw new Error(`Letta Code exited${this.startupOutput ? `:\n${this.startupOutput}` : ''}`)
+    })
+    this.exited.catch(() => {})
 
     // Wait for agent to initialize
     console.log('Initializing agent...')
-    await new Promise<void>((resolve) => {
-      this.onAgentInitialized = resolve
-    })
+    await Promise.race([
+      new Promise<void>((resolve) => {
+        this.onAgentInitialized = resolve
+      }),
+      this.exited,
+    ])
     this.agentInitialized = true
     console.log('Agent initialized. Press Ctrl+C at any time to exit.\n')
   }
