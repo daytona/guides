@@ -3,14 +3,22 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Sandbox, PtyHandle } from '@daytona/sdk/v0'
-import { AmpMessage, AssistantMessage, ResultMessage, UserMessage } from './types.js'
+import { Sandbox, ProcessHandle, PtyDuplex } from '@daytona/sdk/v2'
+import { AmpExitMessage, AmpMessage, AssistantMessage, ResultMessage, UserMessage } from './types.js'
 import { renderMarkdown } from './utils.js'
 
 const DEBUG = process.env.DEBUG === '1' || process.env.DEBUG === 'true'
 function debug(...args: unknown[]) {
   if (DEBUG) console.error('[debug]', ...args)
 }
+
+// Terminal control sequences (CSI), such as the ESC[?2004l (bracketed paste off) that the
+// PTY shell's line editor writes right before a command's first line of output, or the
+// ESC[=0u keyboard-mode reset a CLI can write as it exits, just before the next line
+const CONTROL_SEQUENCE = /\u001b\[[0-?]*[ -\/]*[@-~]/g
+const BRACKETED_PASTE_OFF = '\u001b[?2004l'
+// At most this many lines of the CLI's plain-text output are shown for a failed turn
+const MAX_PLAIN_LINES = 20
 
 // Formats a tool call for display (Amp uses cmd, path, file_path, command, etc.)
 function formatToolUse(block: { name: string; input?: Record<string, unknown> }): string {
@@ -30,11 +38,21 @@ function formatToolUse(block: { name: string; input?: Record<string, unknown> })
 export class AmpSession {
   private threadId: string | null = null
   private systemPrompt: string | null = null
-  private ptyHandle: PtyHandle | null = null
+  private pty: { handle: ProcessHandle; connection: PtyDuplex } | null = null
   private buffer = ''
   private onResponseComplete?: () => void
+  // Whether the current command has emitted its result message
+  private turnEnded = false
+  // Non-JSON lines Amp printed in the current command, shown if it exits without a result
+  // message. Collection starts at ESC[?2004l, so the shell's echo of the command line is
+  // left out; it stays null if the shell never writes that sequence
+  private plainOutput: string[] | null = null
 
-  constructor(private sandbox: Sandbox) {
+  // workDir is the directory every Amp command runs in: the sandbox user's home directory
+  constructor(
+    private sandbox: Sandbox,
+    private workDir: string,
+  ) {
     debug('AmpSession constructed. Initial threadId:', this.threadId)
   }
 
@@ -100,6 +118,7 @@ export class AmpSession {
       // Result message at end
       if (parsed.type === 'result') {
         const msg = parsed as ResultMessage
+        this.turnEnded = true
         if (msg.is_error) {
           if (msg.error?.includes('require paid credits')) {
             console.error('\n❌ Amp execute mode requires paid credits. Please add credits at https://ampcode.com/pay')
@@ -107,12 +126,25 @@ export class AmpSession {
           }
           process.stdout.write(`\n❌ Error: ${msg.error}`)
         }
+        return
+      }
+
+      // Not an Amp message: the exit code line printed after each command. If Amp exited
+      // without a result message (for example on an invalid API key, which it reports as
+      // plain text), the turn still ends here instead of hanging, with Amp's own output
+      if (parsed.type === 'amp_exit') {
+        if (!this.turnEnded) {
+          const code = (parsed as AmpExitMessage).code
+          const output = (this.plainOutput ?? []).slice(-MAX_PLAIN_LINES).join('\n')
+          process.stdout.write(`\n❌ Error: amp exited with code ${code}${output ? `:\n${output}` : ''}\n`)
+        }
         // Signal that the response is complete
         this.onResponseComplete?.()
       }
     } catch {
-      // Not valid JSON, ignore
+      // Not valid JSON: keep it in case Amp exits without a result message
       debug('invalid JSON line:', line)
+      if (line.trim()) this.plainOutput?.push(line.trim())
     }
   }
 
@@ -126,33 +158,41 @@ export class AmpSession {
     this.buffer = lines.pop() || ''
     // Process each complete line
     for (const line of lines.filter((l) => l.trim())) {
-      this.handleJsonLine(line)
+      // Amp's own output starts after the shell turns bracketed paste off
+      if (line.includes(BRACKETED_PASTE_OFF)) this.plainOutput = []
+      // Strip control sequences so the first line of each command still parses as JSON
+      this.handleJsonLine(line.replace(CONTROL_SEQUENCE, ''))
     }
   }
 
   // Run an amp command via PTY and wait for completion
   private async runAmpCommand(args: string[]): Promise<void> {
-    const command = ['amp', '--dangerously-allow-all', '--stream-json', '-m smart', ...args].join(' ')
+    const command = ['amp', '--dangerously-allow-all', '--stream-json', '-m medium', ...args].join(' ')
     debug('running:', command)
 
-    // Send command to the PTY
-    await this.ptyHandle!.sendInput(`cd /home/daytona && ${command}\n`)
-
-    // Wait for the response to complete (signaled by result message)
-    await new Promise<void>((resolve) => {
+    // Register the completion handler before sending, so a fast command can't finish
+    // before anything is listening for it
+    this.turnEnded = false
+    this.plainOutput = null
+    const commandDone = new Promise<void>((resolve) => {
       this.onResponseComplete = resolve
     })
+
+    // Send command to the PTY's shell, which runs in workDir. The printf runs however amp
+    // exits and reports its exit code as an amp_exit line, which ends the turn
+    this.pty!.connection.write(`${command}; printf '{"type":"amp_exit","code":%d}\\n' $?\n`)
+    await commandDone
   }
 
   // Fallback: get most recent thread ID by parsing `amp threads list` text output
   private async getThreadIdFromList(): Promise<string | null> {
-    const result = await this.sandbox.process.executeCommand('amp threads list', '/home/daytona')
-    if (result.exitCode !== 0 || !result.result) {
-      debug('failed to list threads via text output:', result.result)
+    const result = await this.sandbox.exec('amp threads list', { cwd: this.workDir })
+    if (result.exitCode !== 0 || !result.output) {
+      debug('failed to list threads via text output:', result.output)
       return null
     }
 
-    const lines = result.result
+    const lines = result.output
       .split('\n')
       .map((l) => l.trim())
       .filter(Boolean)
@@ -197,21 +237,27 @@ export class AmpSession {
     console.log()
   }
 
+  // Read the PTY output until the terminal closes
+  private async readOutput(connection: PtyDuplex): Promise<void> {
+    try {
+      for await (const data of connection.readable) this.handleData(data)
+    } catch (e) {
+      debug('PTY connection closed:', e)
+    }
+  }
+
   // Initialize the session with an optional system prompt
   async initialize(options?: { systemPrompt?: string }): Promise<void> {
     console.log('Starting Amp Code...')
 
-    // Create a PTY (pseudo-terminal) for streaming output from Amp
-    this.ptyHandle = await this.sandbox.process.createPty({
-      id: `amp-pty-${Date.now()}`,
-      cols: 120,
-      rows: 30,
-      onData: (data: Uint8Array) => this.handleData(data),
+    // Create a PTY (pseudo-terminal) for streaming output from Amp. Without a
+    // command, the PTY runs an interactive shell, here started in workDir.
+    this.pty = await this.sandbox.pty.attach(undefined, {
+      terminal: { cols: 120, rows: 30 },
+      cwd: this.workDir,
     })
+    void this.readOutput(this.pty.connection)
     debug('created PTY session')
-
-    // Wait for PTY connection
-    await this.ptyHandle.waitForConnection()
 
     if (options?.systemPrompt?.trim()) {
       this.systemPrompt = options.systemPrompt.trim()
@@ -225,12 +271,15 @@ export class AmpSession {
   // Cleanup the PTY session
   async cleanup(): Promise<void> {
     try {
-      if (this.ptyHandle) {
-        await this.ptyHandle.kill()
-        debug('killed PTY session')
+      if (this.pty) {
+        this.pty.connection.close()
+        // An interactive shell ignores the default TERM signal, so delete the
+        // PTY instead: that stops the shell and removes its log
+        await this.pty.handle.delete()
+        debug('deleted PTY session')
       }
     } catch (e) {
-      debug('error killing PTY session:', e)
+      debug('error deleting PTY session:', e)
     }
   }
 }

@@ -67,3 +67,10 @@ export interface ResultMessage extends AmpMessage {
     output_tokens: number
   }
 }
+
+// Not an Amp message: the guide prints this line after each amp command, with its exit
+// code, so a turn ends even when Amp exits without a result message
+export interface AmpExitMessage extends AmpMessage {
+  type: 'amp_exit'
+  code: number
+}
