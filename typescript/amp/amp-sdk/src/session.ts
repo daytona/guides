@@ -141,7 +141,7 @@ export class AmpSession {
 
   // Run an amp command via PTY and wait for completion
   private async runAmpCommand(args: string[]): Promise<void> {
-    const command = ['amp', '--dangerously-allow-all', '--stream-json', '-m smart', ...args].join(' ')
+    const command = ['amp', '--dangerously-allow-all', '--stream-json', '-m medium', ...args].join(' ')
     debug('running:', command)
 
     // Send command to the PTY's shell, which runs in workDir

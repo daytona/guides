@@ -72,8 +72,8 @@ User:
 This example uses a PTY (pseudo-terminal) to stream output from Amp CLI, running one command per user turn with thread-based session continuity:
 
 1. A PTY running a shell in the sandbox user's home directory (`/root`) is created for streaming output from Amp commands
-2. First prompt: Run `amp --dangerously-allow-all --stream-json -m smart -x "prompt"` and capture the thread ID from the streaming JSON init message
-3. Follow-up prompts: Run `amp --dangerously-allow-all --stream-json -m smart -x "prompt" threads continue <thread-id>`
+2. First prompt: Run `amp --dangerously-allow-all --stream-json -m medium -x "prompt"` and capture the thread ID from the streaming JSON init message. `-m medium` selects Amp's balanced [agent mode](https://ampcode.com/news/the-dial), which replaced the deprecated `smart` mode
+3. Follow-up prompts: Run `amp --dangerously-allow-all --stream-json -m medium -x "prompt" threads continue <thread-id>`
 4. If the thread ID isn't captured from the stream, fall back to parsing `amp threads list` text output
 5. Each command streams JSON output for real-time display of assistant messages and tool usage
 

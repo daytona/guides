@@ -77,7 +77,7 @@ async function main() {
 
     // Install Amp CLI in the sandbox
     console.log('Installing Amp CLI...')
-    const installResult = await sandbox.exec('npm install -g @sourcegraph/amp')
+    const installResult = await sandbox.exec('npm install -g @ampcode/cli')
     if (installResult.exitCode !== 0) {
       throw new Error('Error installing Amp CLI: ' + installResult.output)
     }
