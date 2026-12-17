@@ -11,9 +11,10 @@ function debug(...args: unknown[]) {
   if (DEBUG) console.error('[debug]', ...args)
 }
 
-// Terminal control sequences, such as the ESC[?2004l (bracketed paste off) that the PTY
-// shell's line editor writes right before a command's first line of output.
-const CONTROL_SEQUENCE = /\u001b\[[0-9;?]*[A-Za-z]/g
+// Terminal control sequences (CSI), such as the ESC[?2004l (bracketed paste off) that the
+// PTY shell's line editor writes right before a command's first line of output, or the
+// ESC[=0u keyboard-mode reset a CLI can write as it exits, just before the next line.
+const CONTROL_SEQUENCE = /\u001b\[[0-?]*[ -\/]*[@-~]/g
 
 export function formatPreview(input: string, maxLength = 80): string {
   const normalized = input.replace(/\s+/g, ' ').trim()
