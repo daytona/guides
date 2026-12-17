@@ -3,15 +3,17 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Sandbox, PtyHandle } from '@daytona/sdk/v0'
+import { Sandbox, ProcessHandle, PtyDuplex } from '@daytona/sdk/v2'
 import { GooseEvent, GooseMessageEvent, GooseErrorEvent, GooseExitEvent, GooseToolResponseBlock } from './types.js'
-
-const WORK_DIR = '/home/daytona'
 
 const DEBUG = false
 function debug(...args: unknown[]) {
   if (DEBUG) console.error('[debug]', ...args)
 }
+
+// Terminal control sequences, such as the ESC[?2004l (bracketed paste off) that the PTY
+// shell's line editor writes right before a command's first line of output.
+const CONTROL_SEQUENCE = /\u001b\[[0-9;?]*[A-Za-z]/g
 
 export function formatPreview(input: string, maxLength = 80): string {
   const normalized = input.replace(/\s+/g, ' ').trim()
@@ -40,7 +42,7 @@ function toolError(block: GooseToolResponseBlock): string | null {
 }
 
 export class GooseSession {
-  private ptyHandle: PtyHandle | null = null
+  private pty: { handle: ProcessHandle; connection: PtyDuplex } | null = null
   private buffer = ''
   // Reused across handleData calls so partial multi-byte UTF-8 sequences split
   // across PTY chunks are preserved instead of producing corrupt characters.
@@ -59,7 +61,11 @@ export class GooseSession {
   // a fresh line without leaving blank lines between them.
   private atLineStart = true
 
-  constructor(private sandbox: Sandbox) {}
+  // workDir is the directory every turn runs in: the sandbox user's home directory.
+  constructor(
+    private sandbox: Sandbox,
+    private workDir: string,
+  ) {}
 
   private write(text: string, stream: NodeJS.WriteStream = process.stdout): void {
     if (!text) return
@@ -126,7 +132,8 @@ export class GooseSession {
     this.buffer += this.decoder.decode(data, { stream: true })
     const lines = this.buffer.split('\n')
     this.buffer = lines.pop() || ''
-    for (const line of lines.map((l) => l.trim()).filter(Boolean)) {
+    // Strip control sequences so the first line of each command still parses as JSON.
+    for (const line of lines.map((l) => l.replace(CONTROL_SEQUENCE, '').trim()).filter(Boolean)) {
       let event: GooseEvent
       try {
         event = JSON.parse(line) as GooseEvent
@@ -144,17 +151,25 @@ export class GooseSession {
     }
   }
 
+  // Read the PTY output until the terminal closes.
+  private async readOutput(connection: PtyDuplex): Promise<void> {
+    try {
+      for await (const data of connection.readable) this.handleData(data)
+    } catch (e) {
+      debug('PTY connection closed:', e)
+    }
+  }
+
   async initialize(options?: { systemPrompt?: string }): Promise<void> {
-    this.ptyHandle = await this.sandbox.process.createPty({
-      id: `goose-pty-${Date.now()}`,
-      cols: 120,
-      rows: 30,
-      onData: (data: Uint8Array) => this.handleData(data),
+    // Without a command, the PTY runs an interactive shell, here started in workDir.
+    this.pty = await this.sandbox.pty.attach(undefined, {
+      terminal: { cols: 120, rows: 30 },
+      cwd: this.workDir,
     })
-    await this.ptyHandle.waitForConnection()
+    void this.readOutput(this.pty.connection)
     // Goose installs to ~/.local/bin, which a fresh shell may not have on PATH.
     // Exported once here since this PTY (and its shell) is reused for every turn.
-    await this.ptyHandle.sendInput('export PATH="$HOME/.local/bin:$PATH"\n')
+    this.pty.connection.write('export PATH="$HOME/.local/bin:$PATH"\n')
 
     if (options?.systemPrompt?.trim()) {
       this.systemPrompt = options.systemPrompt.trim()
@@ -184,15 +199,20 @@ export class GooseSession {
     this.atLineStart = true
     this.writeLine('Thinking...')
     // The printf runs however goose exits and reports its exit code as a goose_exit line.
-    await this.ptyHandle!.sendInput(`cd ${WORK_DIR} && ${command}; printf '{"type":"goose_exit","code":%d}\\n' $?\n`)
+    this.pty!.connection.write(`${command}; printf '{"type":"goose_exit","code":%d}\\n' $?\n`)
     await turnDone
   }
 
   async cleanup(): Promise<void> {
     try {
-      if (this.ptyHandle) await this.ptyHandle.kill()
+      if (this.pty) {
+        this.pty.connection.close()
+        // An interactive shell ignores the default TERM signal, so delete the
+        // PTY instead: that stops the shell and removes its log.
+        await this.pty.handle.delete()
+      }
     } catch (e) {
-      debug('error killing PTY session:', e)
+      debug('error deleting PTY session:', e)
     }
   }
 }
