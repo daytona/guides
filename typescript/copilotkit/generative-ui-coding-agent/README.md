@@ -4,6 +4,8 @@
 
 A [CopilotKit](https://docs.showcase.copilotkit.ai/) Built-in Agent backed by a [Daytona](https://www.daytona.io/) sandbox with full shell and filesystem access. The agent can build apps, debug or analyze code, run scripts, work with data, install packages. Every tool call streams into the chat as generative UI: shell commands render as terminal cards, file edits show up as syntax-highlighted code, directory listings and grep results render as structured cards, and any hosted process (dev server, static site preview, API) embeds as a live `<iframe>` in the message stream.
 
+This guide pins `@daytona/sdk` 2.1.0 and uses its legacy `daytona.v0` API. The `secrets` map below belongs to that API, not the current `daytona.v2` attachment format.
+
 ## Prerequisites
 
 - **Node.js 22.15 or newer**
@@ -32,6 +34,8 @@ OPENAI_API_KEY=your_openai_key
 
 These keys belong to the trusted host app: OpenAI runs the agent, and Daytona manages its sandboxes. Keep both on the host. Do not send them to the agent or attach them to a sandbox.
 
+This example is for trusted, single-operator local use. It does not authenticate callers or authorize their requested Secret attachments. Do not expose `/api/copilotkit` to other callers as-is. Before multi-user deployment, authenticate users and enforce server-owned, per-user environment-variable-to-Secret-name allowlists before sandbox creation. Chat instructions and model-generated mappings must not determine authorization.
+
 ### Prepare sandbox credentials before chatting
 
 Skip this step for tasks that do not need external credentials.
@@ -55,8 +59,10 @@ npm install
 
 ## Run
 
+Bind the development server to loopback for local use:
+
 ```bash
-npm run dev
+npm run dev -- --hostname 127.0.0.1
 ```
 
 Open [http://localhost:3000](http://localhost:3000) and ask the agent for something. For example:
@@ -98,7 +104,9 @@ Filesystem operations like `mkdir`, `mv`, `rm`, and `chmod` are intentionally le
 
 ## How it works
 
-The system prompt tells the agent to request existing secret names before sandbox creation. If a secret is missing, the agent waits for the user to provision it through a trusted dashboard or host workflow. It never requests raw credentials. It then calls `createSandbox`, reuses the returned `sandboxId` across subsequent tool calls (creating a new one if the sandbox auto-deletes after a long pause), and works under `/home/daytona` by default. For web apps, it prefers Vite over the deprecated `create-react-app`, binds dev servers to `0.0.0.0`, and uses `startWebServer` to return the preview URL.
+The system prompt instructs the agent to request existing Secret names, avoid raw credentials, and wait for trusted provisioning when a Secret is missing. These instructions are best-effort guidance, not credential filtering or an authorization boundary. The tool schemas check argument types, not whether a string contains a credential or whether a caller may attach a Secret. Inspector redaction hides values in that card, not in chat history, streamed tool arguments, logs, or other tool output.
+
+The prompt also instructs the agent to reuse the returned `sandboxId` across tool calls, recreate an auto-deleted sandbox, and work under `/home/daytona`. For sandbox-hosted web apps, it recommends Vite, binding to `0.0.0.0`, and using `startWebServer` to return the preview URL. The trusted host app remains bound to loopback.
 
 On the React side, `app/page.tsx` registers `useRenderTool` per tool. Each renderer reads streaming `{ status, parameters, result }` and produces a card:
 
