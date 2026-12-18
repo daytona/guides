@@ -38,6 +38,8 @@ Environment variables:
 - `ANTHROPIC_API_KEY`: required, for the model loop.
 - `MODEL`: optional, the model the drawing loop uses. Defaults to `claude-sonnet-5-5`.
 
+Keep both API keys on the host. The Anthropic model loop runs in `draw.py`; the sandbox runs Chromium and the uploaded sketchpad. Do not mount either key as a sandbox Secret or type it into the desktop. Host SDK clients need real credentials, not stored Secret names or sandbox placeholders.
+
 ## Workflow
 
 1. Put your keys in the environment and run the script:

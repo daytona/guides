@@ -25,6 +25,8 @@ The system enables tree-structured problem decomposition: a root agent can deleg
 - `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
 - `LLM_API_KEY`: Required for your LLM provider via [LiteLLM](https://docs.litellm.ai/) (OpenRouter, OpenAI, Anthropic, etc.)
 
+Keep both keys on the host running `run.py`. Root and child agents share the host's LiteLLM client. Sandbox `rlm_query()` calls reach host-side child-agent handlers through a broker; they do not need provider credentials inside any sandbox. Do not upload `.env` or forward these keys as sandbox environment variables.
+
 ## Getting Started
 
 ### Setup and Run

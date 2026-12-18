@@ -30,6 +30,8 @@ To run this example, you need to set the following environment variables:
 
 See the `.env.example` file for the exact structure. Copy `.env.example` to `.env` and fill in your API keys before running.
 
+Keep both keys in the Python application: ADK calls Gemini there, while `DaytonaPlugin` runs generated code in Daytona. Do not copy `.env`, pass the keys in the plugin's `env_vars`, or include them in tool `env` arguments. Those values are readable by sandbox code; this task needs no sandbox credentials.
+
 ## Getting Started
 
 Before proceeding, complete the following steps:

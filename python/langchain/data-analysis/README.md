@@ -35,6 +35,8 @@ To run this example, you need to set the following environment variables:
 
 See the `.env.example` file for the exact structure. Copy `.env.example` to `.env` and fill in your API keys before running.
 
+Keep the Daytona key and selected model provider's key in the local application. `init_chat_model` calls the model there; `DaytonaDataAnalysisTool` runs generated Python in Daytona. Upload only the dataset, not `.env` or credential-bearing files. This CSV analysis needs no sandbox API key.
+
 ## Getting Started
 
 Before proceeding, complete the following steps:

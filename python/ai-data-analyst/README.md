@@ -41,6 +41,8 @@ To run this example, you need to set the following environment variables:
 
 Create a `.env` file in the project directory with the appropriate variables for your chosen provider.
 
+Keep `DAYTONA_API_KEY` and your selected provider key on the host. Both LiteLLM calls run there; the sandbox receives the CSV and generated Python code, not model credentials. Do not mount these host keys as sandbox Secrets or include them in generated code.
+
 ## Getting Started
 
 ### Setup and Run
@@ -49,7 +51,13 @@ Create a `.env` file in the project directory with the appropriate variables for
 
    ```bash
    python3.10 -m venv venv  
-   source venv/bin/activate  # On Windows: venv\Scripts\activate
+   source venv/bin/activate  # macOS/Linux
+   ```
+
+   On Windows PowerShell, create the environment without activating a script. Use its Python executable in the following steps:
+
+   ```powershell
+   py -3.10 -m venv venv
    ```
 
 2. Install dependencies:
@@ -58,10 +66,25 @@ Create a `.env` file in the project directory with the appropriate variables for
    pip install -e .
    ```
 
-3. Run the example:
+   On Windows PowerShell:
+
+   ```powershell
+   .\venv\Scripts\python.exe -m pip install -e .
+   ```
+
+3. Export the values into the host process and run the example:
 
    ```bash
+   set -a; source .env; set +a  # macOS/Linux
    python ai_data_analyst.py
+   ```
+
+   On Windows PowerShell, prompt for the host credentials without echoing them or putting values in shell history. This block uses the default Anthropic provider; substitute your selected provider's variable when changing models:
+
+   ```powershell
+   $env:DAYTONA_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Daytona API key' -AsSecureString)).Password
+   $env:ANTHROPIC_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Anthropic API key' -AsSecureString)).Password
+   .\venv\Scripts\python.exe ai_data_analyst.py
    ```
 
 ## How It Works

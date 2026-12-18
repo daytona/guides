@@ -30,6 +30,8 @@ A coding agent powered by [Cognition's Devin CLI](https://docs.devin.ai/cli), ru
    DAYTONA_API_KEY=your_daytona_key
    ```
 
+Keep `DAYTONA_API_KEY` on the host; the controller does not pass it into the sandbox. Devin's interactive login writes credentials to `~/.local/share/devin/credentials.toml` inside the sandbox, where agent tools and repository code can read them. Daytona [Secrets](https://www.daytona.io/docs/en/secrets#substitution-scope) substitute outbound HTTPS headers, not terminal input or credential files, so they cannot replace this login flow. Use an account appropriate for the workload, and skip Git-provider setup unless needed.
+
 ## Run
 
 ```bash
@@ -52,7 +54,7 @@ Three phases follow this pattern:
 - **One-time setup** (`devin setup`, interactive) lets you dismiss Devin's first-run onboarding wizard ("Skip for now" if you do not need a Git provider). Devin records `setup_complete` on disk, so later turns are not interrupted.
 - **Turns** (`devin -p "<prompt>" --permission-mode dangerous`, headless) run the task and print Devin's output back when it finishes. No keyboard bridge. Every turn after the first adds `--continue`, which resumes the most recent session in the working directory, so context carries across prompts.
 
-When you exit, the sandbox and the credentials stored inside it are deleted automatically.
+Normal cleanup deletes the sandbox and the credentials stored inside it. If the controller stops before cleanup, delete the remaining sandbox from the Daytona Dashboard.
 
 ## Example Output
 

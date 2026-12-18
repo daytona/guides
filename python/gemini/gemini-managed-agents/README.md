@@ -11,6 +11,13 @@ A self-hosted environment hands the agent's tool calls to a worker you run: the 
 
 Your application creates interactions with your Gemini API key (`run_agent.py`). That key never enters a sandbox.
 
+### Worker credential limits
+
+Compatibility with Daytona [Secrets](https://www.daytona.io/docs/en/secrets#substitution-scope) is unverified for the pinned `gemini-api` v0.4.6 worker. v0 can substitute HTTPS headers during a WebSocket handshake, but it does not rewrite messages after the upgrade. Per-interaction mode also passes the lease token as a `--lease-token` process argument. A named Secret mount alone does not validate this complete flow.
+
+Prefer per-interaction mode for untrusted tasks: keep `GEMINI_ENVIRONMENT_KEY` on the poller host and pass only the interaction's short-lived lease token. Sandbox code can still read that token. Keep `GEMINI_API_KEY` and `DAYTONA_API_KEY` on the host in either mode. Retain the reference credential flow unless you validate the complete worker lifecycle with Secrets; this is an unverified integration, not a confirmed Daytona limitation.
+
+
 ## Prerequisites
 
 - A Gemini API key from a project with access to Gemini Managed Agents self-hosted environments.
