@@ -40,7 +40,7 @@ Apply this local adaptation **before running the example**. The checked-in sourc
    })
    ```
 
-4. Remove `ANTHROPIC_API_KEY` from `.env.sandbox`, if present. The file is optional and needs no placeholder value. There is no provider-key startup validator to remove.
+4. Remove `ANTHROPIC_API_KEY` from `.env.sandbox`, if present. The file is optional and needs no placeholder value.
 
 This example pins `@daytona/sdk` 2.1.0. The mapping is **sandbox environment variable → stored secret name**. Provisioning requires `manage:secrets`; mounting an existing organization-scoped secret requires `write:sandboxes`. The runtime key also needs `delete:sandboxes` for startup-failure cleanup and when persistence is disabled.
 

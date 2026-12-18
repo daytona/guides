@@ -45,7 +45,7 @@ The example pins `@daytona/sdk` 2.1.0, which exposes sandbox creation through `d
    A Kimi Code subscription credential is not interchangeable with an Open Platform key.
 
    v0 secrets are organization-scoped. Provisioning requires `manage:secrets`.
-   The runtime Daytona key needs `write:sandboxes` to mount an existing secret, not `manage:secrets`.
+   The runtime Daytona key needs `write:sandboxes` to mount an existing secret and `delete:sandboxes` for cleanup, not `manage:secrets`.
 
 4. In `src/index.ts`, delete this entire startup validator:
 
@@ -88,7 +88,7 @@ After the local adaptation, the script mounts a named secret as `KIMI_API_KEY` a
 
 Each turn opens a PTY in the sandbox. Rather than run Kimi as a child of that shell, the script tells the shell to `exec` Kimi, which makes Kimi take over the shell's process. This buys two things. First, the output you see is exactly what Kimi prints, with no shell prompt or echoed command around it, so it looks the same as running Kimi on your own machine. Second, because Kimi replaced the shell, the PTY closes the moment Kimi exits, which is how the script knows the turn has finished. A short readiness marker is printed right before `exec`; the script hides everything up to that marker (the shell's echoed launch line) and streams every byte after it.
 
-Every prompt runs `kimi -p "<prompt>" --yolo`: `-p` processes a single prompt and exits, and `--yolo` auto-approves tool calls so the run never blocks on a confirmation. Every turn after the first adds `-C`, which continues the most recent session from the working directory, so context carries across prompts even though each turn is a separate CLI invocation. Kimi persists those sessions inside the sandbox; when you exit, the sandbox and everything stored inside it are deleted automatically.
+Every prompt runs `kimi -p "<prompt>" --yolo`: `-p` processes a single prompt and exits, and `--yolo` auto-approves tool calls so the run never blocks on a confirmation. Every turn after the first adds `-C`, which continues the most recent session from the working directory, so context carries across prompts even though each turn is a separate CLI invocation. Kimi persists those sessions inside the sandbox. Ctrl+C or a caught error attempts sandbox deletion. Confirm deletion in the Daytona Dashboard after another exit path or failed cleanup.
 
 ## Credential Boundaries
 

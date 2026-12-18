@@ -36,7 +36,7 @@ This guide demonstrates how to serve [gpt-oss-20b](https://huggingface.co/openai
 Skip this section for public, unauthenticated downloads. Authenticated Hugging Face downloads have not been tested with this adaptation. Validate the complete download for your model before relying on it. The checked-in script still forwards a raw `HF_TOKEN`.
 
 1. In the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets), create the organization-scoped secret `hf-token`. Set its value to your Hugging Face read token and allowed hosts to exactly `huggingface.co`. Omitting hosts leaves the secret unrestricted. The token's account must have access to gated models.
-2. Use `manage:secrets` for provisioning. The host's runtime Daytona key needs `write:sandboxes` to mount the existing secret and `delete:sandboxes` for cleanup, not `manage:secrets`.
+2. Use `manage:secrets` for provisioning. The host's runtime Daytona key needs `write:sandboxes` to mount the existing secret and `delete:sandboxes` for manual cleanup, not `manage:secrets`.
 3. In `serve_sglang.py`, delete this assignment:
 
    ```diff

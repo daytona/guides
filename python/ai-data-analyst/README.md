@@ -51,20 +51,25 @@ Keep `DAYTONA_API_KEY` and your selected provider key on the host. Both LiteLLM 
 
    ```bash
    python3.10 -m venv venv  
-   source venv/bin/activate  # macOS/Linux; Windows PowerShell: .\venv\Scripts\Activate.ps1
+   source venv/bin/activate  # macOS/Linux
    ```
 
-   On Windows PowerShell, create and activate the environment with:
+   On Windows PowerShell, create the environment without activating a script. Use its Python executable in the following steps:
 
    ```powershell
    py -3.10 -m venv venv
-   .\venv\Scripts\Activate.ps1
    ```
 
 2. Install dependencies:
 
    ```bash
    pip install -e .
+   ```
+
+   On Windows PowerShell:
+
+   ```powershell
+   .\venv\Scripts\python.exe -m pip install -e .
    ```
 
 3. Export the values into the host process and run the example:
@@ -79,7 +84,7 @@ Keep `DAYTONA_API_KEY` and your selected provider key on the host. Both LiteLLM 
    ```powershell
    $env:DAYTONA_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Daytona API key' -AsSecureString)).Password
    $env:ANTHROPIC_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Anthropic API key' -AsSecureString)).Password
-   python ai_data_analyst.py
+   .\venv\Scripts\python.exe ai_data_analyst.py
    ```
 
 ## How It Works

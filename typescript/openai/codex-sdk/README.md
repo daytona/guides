@@ -26,7 +26,7 @@ The unmodified example passes a raw OpenAI key into the sandbox. Apply the recom
    DAYTONA_API_KEY=your_daytona_runtime_key
    ```
 
-Secrets are organization-scoped. Provisioning requires `manage:secrets`; the runtime key needs `write:sandboxes` to mount the existing Secret. Keep the Daytona credential on the host. Restrict organization access and the OpenAI key's permissions and quota.
+Secrets are organization-scoped. Provisioning requires `manage:secrets`; the runtime key needs `write:sandboxes` to mount the existing Secret and `delete:sandboxes` for cleanup, not `manage:secrets`. Keep the Daytona credential on the host. Restrict organization access and the OpenAI key's permissions and quota.
 
 **Apply these local edits before running.** The public executable still uses a raw environment variable. Its pinned `@daytona/sdk` 2.1.0 uses `daytona.v0`.
 
@@ -73,7 +73,7 @@ When this example is run, the agent follows the following workflow:
 1. A new Daytona sandbox is created.
 2. The coding agent is installed and launched inside the sandbox.
 3. User queries are passed to the agent, and the result is displayed to the user.
-4. When the script is terminated, the sandbox is deleted.
+4. Ctrl+C or a caught error attempts sandbox deletion. Confirm deletion in the Daytona Dashboard after another exit path or failed cleanup.
 
 ## Example Output
 

@@ -30,10 +30,10 @@ Keep `DAYTONA_API_KEY` in the host's `.env`. The unmodified host aliases `ANCHOR
 
 ## Recommended: HTTPS-only tasks with a Secret
 
-The checked-in `agentTask` helper opens a CDP connection whose URL contains the API key. Daytona Secrets cannot substitute query parameters. Use Anchor's direct HTTPS task API instead when you do not need sandbox-side Playwright or CDP.
+The checked-in `agentTask` helper opens a CDP connection whose URL contains the API key. This guide's v0 Secrets flow cannot substitute query parameters. Use Anchor's direct HTTPS task API instead when you do not need sandbox-side Playwright or CDP.
 
 1. In the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets), create the organization Secret `anchor-api-key` with your Anchor key. Set allowed hosts to exactly `api.anchorbrowser.io`. Omitting hosts leaves it unrestricted.
-2. Keep only `DAYTONA_API_KEY` in the runtime `.env`; remove `ANCHOR_API_KEY`. Provisioning requires `manage:secrets`; mounting the existing Secret requires `write:sandboxes`. The runtime key also needs `delete:sandboxes` for cleanup.
+2. Keep only `DAYTONA_API_KEY` in the runtime `.env`; remove `ANCHOR_API_KEY`. Create the Secret with a separate key that has `manage:secrets`. The runtime Daytona key needs `write:sandboxes` to mount an existing Secret and `delete:sandboxes` for cleanup, not `manage:secrets`.
 3. In `src/index.ts`, delete `const anchorApiKey = requireEnv('ANCHOR_API_KEY')`. Keep the Daytona key validation. Replace sandbox creation with:
 
    ```typescript
@@ -111,7 +111,7 @@ The [Anchor Daytona page](https://docs.anchorbrowser.io/integrations/sandboxes/d
 
 It does not cover the unmodified `agentTask` helper or the optional Playwright flow below. Both open CDP with an API key in the connection URL's query string. A Secret placeholder cannot authenticate those connections.
 
-Browser-login credentials are separate from the Anchor API key. Anchor's task `secret_values` are request-body fields; Daytona does not substitute Secret placeholders there.
+Browser-login credentials are separate from the Anchor API key. Anchor's task `secret_values` are request-body fields; this v0 flow does not substitute Secret placeholders there.
 
 ## Optional: full Playwright control
 
@@ -160,7 +160,7 @@ try {
 }
 ```
 
-You can create a session on the trusted host and pass its `ANCHOR_CDP_URL` into a separately adapted sandbox script. Treat that URL as a credential, keep it out of logs, and delete the session from the host. Daytona Secrets do not substitute credentials embedded in the URL.
+You can create a session on the trusted host and pass its `ANCHOR_CDP_URL` into a separately adapted sandbox script. Sandbox code can read that credential-bearing URL; keep it out of logs. Delete the session from the host after the sandbox finishes; earlier deletion interrupts its browser work. This v0 Secrets flow does not substitute credentials embedded in the URL.
 
 ## Python equivalent
 

@@ -36,7 +36,7 @@ The example pins `@daytona/sdk` 2.1.0, which exposes sandbox creation through `d
    Set **Allowed Hosts** to exactly `api.letta.com`; omitting hosts leaves the secret unrestricted.
 
    v0 secrets are organization-scoped. Provisioning requires `manage:secrets`.
-   The runtime Daytona key needs `write:sandboxes` to mount an existing secret, not `manage:secrets`.
+   The runtime Daytona key needs `write:sandboxes` to mount an existing secret and `delete:sandboxes` for cleanup, not `manage:secrets`.
 
 3. In `src/index.ts`, delete the `// Check for Letta API key` comment and this entire startup validator:
 
@@ -82,7 +82,7 @@ When this example is run, the agent follows the following workflow:
 2. Letta Code is installed in the sandbox.
 3. Letta code is launched in [bidirectional headless mode](https://docs.letta.com/letta-code/headless#bidirectional-mode) with a Daytona-specific system prompt.
 4. User queries are passed to the agent as JSON, and JSON responses are parsed and displayed to the user.
-5. When the script is terminated, the sandbox is deleted.
+5. Ctrl+C or a caught error attempts sandbox deletion. Confirm deletion in the Daytona Dashboard after another exit path or failed cleanup.
 
 ## Credential Boundaries
 

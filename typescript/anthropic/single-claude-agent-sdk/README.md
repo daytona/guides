@@ -28,7 +28,7 @@ DAYTONA_API_KEY=your_daytona_key
 
 In the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets), create an organization-scoped Secret named `anthropic-api-key`. Store the Anthropic key as its value. Use the organization that will own the sandbox, and set allowed hosts to exactly `api.anthropic.com`. Omitting hosts leaves the Secret unrestricted.
 
-Provisioning requires `manage:secrets`. The runtime Daytona key needs `write:sandboxes` to mount an existing Secret, not `manage:secrets`. Keep that Daytona key on the host.
+Provisioning requires `manage:secrets`. The runtime Daytona key needs `write:sandboxes` to mount an existing Secret and `delete:sandboxes` for cleanup, not `manage:secrets`. Keep that Daytona key on the host.
 
 **Apply these local edits before running the checked-in example.** Its pinned `@daytona/sdk` 2.1.0 uses `daytona.v0`.
 
@@ -76,7 +76,7 @@ When this example is run, the agent follows the following workflow:
 1. A new Daytona sandbox is created.
 2. The coding agent is installed and launched inside the sandbox.
 3. User queries are passed to the agent, and the result is displayed to the user.
-4. When the script is terminated, the sandbox is deleted.
+4. Ctrl+C or a caught error attempts sandbox deletion. Confirm deletion in the Daytona Dashboard after another exit path or failed cleanup.
 
 ## Example Output
 

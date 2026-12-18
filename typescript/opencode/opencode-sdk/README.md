@@ -58,7 +58,7 @@ For Anthropic, apply these local edits before running:
 
 The checked-in source pins `@daytona/sdk` 2.1.0 and does not mount provider Secrets until you apply these edits. There is no provider-key startup validator to remove. Keep `DAYTONA_API_KEY` in the host's `.env`; do not put the Anthropic key there or in a sandbox prompt.
 
-Provisioning requires `manage:secrets`; the runtime key needs `write:sandboxes` to mount an existing organization-scoped secret. OpenCode sends the placeholder in the HTTPS `x-api-key` header to `api.anthropic.com`. The allowlist does not restrict API actions or charges. Other providers require their exact API hosts and unchanged header-based credentials; see [substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope).
+Provisioning requires `manage:secrets`; the runtime key needs `write:sandboxes` to mount an existing organization-scoped secret and `delete:sandboxes` for cleanup, not `manage:secrets`. OpenCode sends the placeholder in the HTTPS `x-api-key` header to `api.anthropic.com`. The allowlist does not restrict API actions or charges. Other providers require their exact API hosts and unchanged header-based credentials; see [substitution scope](https://www.daytona.io/docs/en/secrets#substitution-scope).
 
 **Public-server limitation:** The companion creates a public sandbox without OpenCode server authentication; the adaptation preserves that behavior. Anyone with access to its preview endpoint can submit prompts and use the mounted credential. Use a restricted demo key, protect access before using production credentials, and delete the sandbox after use.
 
@@ -86,7 +86,7 @@ When this example is run, the agent follows the following workflow:
 2. OpenCode is installed in the sandbox and the server is started.
 3. The host attaches via the OpenCode SDK and enters an interactive loop.
 4. User queries are passed to the agent, tool events are streamed, and the result is displayed.
-5. When the script is terminated, the sandbox is deleted.
+5. Ctrl+C or a caught error attempts sandbox deletion. Confirm deletion in the Daytona Dashboard after another exit path or failed cleanup.
 
 ## Example Output
 

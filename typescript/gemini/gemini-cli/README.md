@@ -45,7 +45,9 @@ A headless coding agent powered by the [Gemini CLI](https://geminicli.com/) runn
    }
    ```
 
-   Keep the `DAYTONA_API_KEY` validation. Replace the sandbox creation call with this SDK 2.1.0 `v0` call:
+   Keep the `DAYTONA_API_KEY` validation. Replace the three-line comment starting `// Inject the Gemini API key` with `// Mount GEMINI_API_KEY from a named Secret for headless authentication.` Keep the workspace-trust comments.
+
+   Replace the sandbox creation call with this SDK 2.1.0 `v0` call:
 
    ```typescript
    sandbox = await daytona.v0.create({

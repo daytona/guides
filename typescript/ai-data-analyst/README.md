@@ -80,7 +80,7 @@ The example uses `cafe_sales_data.csv`. To use your own dataset, replace this fi
 
 By default, the example uses the following models, as specified in `index.ts`:
 
-```python
+```typescript
 const CODING_MODEL = "gpt-5.1"
 const SUMMARY_MODEL = "gpt-4o"
 ```

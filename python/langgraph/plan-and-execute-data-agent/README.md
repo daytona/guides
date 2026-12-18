@@ -92,7 +92,7 @@ Skip this adaptation for the public example. Before running against private GitH
    Never print the environment variable or request headers.
    ```
 
-These are local adaptations; the public executable still makes unauthenticated GitHub requests. Provisioning requires `manage:secrets`; mounting the organization secret requires `write:sandboxes`. Do not add the token or a `GITHUB_TOKEN` startup check to the host. The sandbox receives a placeholder, while ordinary configuration stays in `env_vars`.
+These are local adaptations; the public executable still makes unauthenticated GitHub requests. Provisioning requires `manage:secrets`; the runtime key needs `write:sandboxes` to mount the organization secret and `delete:sandboxes` for cleanup, not `manage:secrets`. Do not add the token or a `GITHUB_TOKEN` startup check to the host. The sandbox receives a placeholder, while ordinary configuration stays in `env_vars`.
 
 [Secrets](https://www.daytona.io/docs/en/secrets) substitute literal placeholders only in HTTPS request headers, not bodies, query strings, SSH, or native database connections. Allowed hosts do not restrict GitHub actions; token permissions do. Private data printed by the sandbox also enters the host model's context.
 
