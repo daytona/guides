@@ -13,7 +13,7 @@ graph LR
         R["Pinned devin-remote binary"]
     end
 
-    O <-->|"list, watch, claim, release"| Q
+    O <-->|"list, get, watch, claim, release"| Q
     O -->|"create, start, stop, delete"| D
     D -->|"manages"| S
     O -->|"download, launch, supervise"| R
@@ -121,7 +121,7 @@ A lightweight poller lists pending queue entries every few seconds and reconcile
 The credentials have separate roles:
 
 - `DAYTONA_API_KEY` stays on the orchestrator host and authenticates sandbox and snapshot operations.
-- `DEVIN_OUTPOSTS_TOKEN` stays on the host and authenticates queue list, watch, claim, and release requests.
+- `DEVIN_OUTPOSTS_TOKEN` stays on the host and authenticates queue list, get, watch, claim, and release requests.
 - A claim supplies a separate session connect token. The launcher passes it as `DEVIN_OUTPOST_CONNECT_TOKEN` to `devin-remote` inside the sandbox. Windows stages that environment in `launch.json`; the bootstrap removes the file before starting the worker. The real token remains in the worker's environment.
 - Optional `GIT_TOKEN` is passed to the toolbox clone request as its password. Authenticated clones also require `GIT_USERNAME`. The token is not host-only. Use a short-lived, repository-scoped read token and credential-free repository URLs.
 

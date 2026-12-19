@@ -34,7 +34,7 @@ Keep these keys in the process running AgentKit. The Anthropic model runs there;
 
 ## Getting Started
 
-Before proceeding with either Local or Docker setup, complete the following steps:
+Before proceeding, complete the following steps:
 
 1. Navigate to this directory in your terminal
 2. Copy `.env.example` to `.env` and add your API keys
@@ -53,21 +53,11 @@ Before proceeding with either Local or Docker setup, complete the following step
    npm run start
    ```
 
-### 2. Docker Setup
+### 2. Docker Limitation
+
+Use [Local Setup](#1-local-setup). The checked-in Dockerfile installs only production dependencies, omitting the TypeScript compiler required by `npm run start`. It also has no build step to create `dist/index.js`, so the image cannot start the agent as written.
 
 The checked-in [`.dockerignore`](.dockerignore) excludes `.env`, `.env.*`, and `node_modules`, while retaining `.env.example`. Keep these exclusions: the Dockerfile's `COPY . .` would otherwise put credentials in image layers.
-
-1. Build the Docker image:
-
-   ```bash
-   docker buildx build . -t coding-agent
-   ```
-
-2. Pass the keys at runtime to the container running AgentKit, not to the Daytona sandbox:
-
-   ```bash
-   docker run --rm -it --env-file .env coding-agent
-   ```
 
 ## Configuration
 

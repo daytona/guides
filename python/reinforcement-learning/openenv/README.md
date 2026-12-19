@@ -28,7 +28,7 @@ Two modes are included: a lightweight single-episode demo (`run.py`) and a full 
 
 - `DAYTONA_API_KEY`: Required for Daytona sandbox access. Get it from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
 
-Keep `DAYTONA_API_KEY` on the host. Training and vLLM inference run on the trainer's GPUs, not in the FinQA sandboxes. For an authenticated model, add `HF_TOKEN` to the trainer's host-only `.env`. `train.py` loads that file; Hugging Face model and tokenizer loaders read `HF_TOKEN` from the environment. Authenticated-model training is unverified here. The default FinQA dataset is public; do not bake tokens into the snapshot or forward training credentials over the environment's WebSocket connection.
+Keep `DAYTONA_API_KEY` on the host. Training and vLLM inference run on the trainer's GPUs, not in the FinQA sandboxes. For an authenticated model, export `HF_TOKEN` on the trainer host before launching Python, as shown under [Training](#training). Do not rely on `.env` for this token: `train.py` loads it after importing the Hugging Face libraries. Authenticated-model training is unverified here. The default FinQA dataset is public; do not bake tokens into the snapshot or forward training credentials over the environment's WebSocket connection.
 
 ## Getting Started
 
@@ -84,6 +84,14 @@ With hundreds of concurrent WebSocket connections, you may hit the default open 
 
 ```bash
 ulimit -n 65536
+```
+
+For an authenticated model, read and export its token in the same Bash session before launching Python:
+
+```bash
+read -rsp "Hugging Face read token: " HF_TOKEN
+printf '\n'
+export HF_TOKEN
 ```
 
 Run training:
