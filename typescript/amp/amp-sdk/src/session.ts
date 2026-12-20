@@ -41,6 +41,7 @@ export class AmpSession {
   private pty: { handle: ProcessHandle; connection: PtyDuplex } | null = null
   private buffer = ''
   private onResponseComplete?: () => void
+  private onTurnFailed?: (error: Error) => void
   // Whether the current command has emitted its result message
   private turnEnded = false
   // Non-JSON lines Amp printed in the current command, shown if it exits without a result
@@ -49,6 +50,8 @@ export class AmpSession {
   private plainOutput: string[] | null = null
   // Set during cleanup so an intentional PTY close is not reported as a stream failure
   private closed = false
+  // True once the PTY reader has exited; later turns cannot complete
+  private readerStopped = false
 
   // workDir is the directory every Amp command runs in: the sandbox user's home directory
   constructor(
@@ -177,10 +180,13 @@ export class AmpSession {
 
     // Register the completion handler before sending, so a fast command can't finish
     // before anything is listening for it
+    if (this.readerStopped) throw new Error('PTY output stream closed')
+
     this.turnEnded = false
     this.plainOutput = []
-    const commandDone = new Promise<void>((resolve) => {
+    const commandDone = new Promise<void>((resolve, reject) => {
       this.onResponseComplete = resolve
+      this.onTurnFailed = reject
     })
 
     // Send command to the PTY's shell, which runs in workDir. The printf runs however amp
@@ -247,7 +253,16 @@ export class AmpSession {
   private finishTurn(): void {
     const done = this.onResponseComplete
     this.onResponseComplete = undefined
+    this.onTurnFailed = undefined
     done?.()
+  }
+
+  // Reject the in-flight turn so the prompt loop stops instead of writing to a dead PTY
+  private failTurn(error: Error): void {
+    const fail = this.onTurnFailed
+    this.onResponseComplete = undefined
+    this.onTurnFailed = undefined
+    fail?.(error)
   }
 
   // Read the PTY output until the terminal closes
@@ -261,10 +276,10 @@ export class AmpSession {
       // Debug logging is off unless DEBUG is set, so surface unexpected stream failures
       if (!this.closed) console.error('PTY output stream failed:', e)
     } finally {
-      // The stream ended while a turn was waiting for amp_exit
-      if (!this.closed && this.onResponseComplete) {
-        if (!failed) process.stdout.write('\n❌ Error: PTY output stream closed\n')
-        this.finishTurn()
+      this.readerStopped = true
+      // The reader is gone, so a waiting turn cannot finish and later prompts would hang
+      if (!this.closed) {
+        this.failTurn(new Error(failed ? 'PTY output stream failed' : 'PTY output stream closed'))
       }
     }
   }
