@@ -45,6 +45,8 @@ export class GeminiSession {
   // across PTY chunks are preserved instead of producing corrupt characters.
   private decoder = new TextDecoder('utf-8')
   private onResponseComplete?: () => void
+  // Set during cleanup so an intentional PTY close is not reported as a stream failure.
+  private closed = false
 
   constructor(private sandbox: Sandbox) {}
 
@@ -107,8 +109,11 @@ export class GeminiSession {
           const code = (event as GeminiExitEvent).code
           const output = (this.plainOutput ?? []).slice(-MAX_PLAIN_LINES).join('\n')
           process.stderr.write(`\nFailed: gemini exited with code ${code}${output ? `:\n${output}` : ''}\n\n`)
+          // A turn that never produced a result cannot be resumed safely: drop the
+          // saved session so the next prompt starts fresh instead of retrying -r.
+          this.sessionId = null
         }
-        this.onResponseComplete?.()
+        this.finishTurn()
         return
       }
     }
@@ -125,24 +130,49 @@ export class GeminiSession {
       // the session ID) still parses as JSON.
       const line = rawLine.replace(CONTROL_SEQUENCE, '').trim()
       if (!line) continue
-      let event: GeminiStreamEvent
+      let event: unknown
       try {
-        event = JSON.parse(line) as GeminiStreamEvent
+        event = JSON.parse(line)
       } catch {
         debug('non-JSON line:', line)
         this.plainOutput?.push(line)
         continue
       }
-      this.handleEvent(event)
+      // JSON.parse can return null or a primitive; those have no event type.
+      if (!event || typeof event !== 'object') continue
+      try {
+        this.handleEvent(event as GeminiStreamEvent)
+      } catch (e) {
+        // Report handler bugs instead of throwing: an exception here would stop
+        // the PTY reader and leave every later turn waiting.
+        console.error('Error handling Gemini event:', e)
+      }
     }
+  }
+
+  // Resolve the in-flight turn, if any, so processPrompt does not wait forever.
+  private finishTurn(): void {
+    const done = this.onResponseComplete
+    this.onResponseComplete = undefined
+    done?.()
   }
 
   // Read the PTY output until the terminal closes.
   private async readOutput(connection: PtyDuplex): Promise<void> {
+    let failed = false
     try {
       for await (const data of connection.readable) this.handleData(data)
     } catch (e) {
+      failed = true
       debug('PTY connection closed:', e)
+      // Debug logging is off by default, so surface unexpected stream failures.
+      if (!this.closed) console.error('PTY output stream failed:', e)
+    } finally {
+      // The stream ended while a turn was waiting for gemini_exit.
+      if (!this.closed && this.onResponseComplete) {
+        if (!failed) process.stderr.write('\nFailed: PTY output stream closed\n')
+        this.finishTurn()
+      }
     }
   }
 
@@ -180,6 +210,7 @@ export class GeminiSession {
   }
 
   async cleanup(): Promise<void> {
+    this.closed = true
     try {
       if (this.pty) {
         this.pty.connection.close()
