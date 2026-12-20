@@ -49,6 +49,7 @@ export class GooseSession {
   // across PTY chunks are preserved instead of producing corrupt characters.
   private decoder = new TextDecoder('utf-8')
   private onResponseComplete?: () => void
+  private onTurnFailed?: (error: Error) => void
   // False until a turn has run to completion; afterwards each turn adds --resume so
   // Goose continues its most recent session (there is no explicit session/thread ID
   // to track - unlike Amp or Gemini, Goose resume is just "continue the last one").
@@ -63,6 +64,8 @@ export class GooseSession {
   private atLineStart = true
   // Set during cleanup so an intentional PTY close is not reported as a stream failure.
   private closed = false
+  // True once the PTY reader has exited; later turns cannot complete.
+  private readerStopped = false
 
   // workDir is the directory every turn runs in: the sandbox user's home directory.
   constructor(
@@ -158,7 +161,16 @@ export class GooseSession {
   private finishTurn(): void {
     const done = this.onResponseComplete
     this.onResponseComplete = undefined
+    this.onTurnFailed = undefined
     done?.()
+  }
+
+  // Reject the in-flight turn so the prompt loop stops instead of writing to a dead PTY.
+  private failTurn(error: Error): void {
+    const fail = this.onTurnFailed
+    this.onResponseComplete = undefined
+    this.onTurnFailed = undefined
+    fail?.(error)
   }
 
   // Read the PTY output until the terminal closes.
@@ -172,10 +184,10 @@ export class GooseSession {
       // Debug logging is off by default, so surface unexpected stream failures.
       if (!this.closed) console.error('PTY output stream failed:', e)
     } finally {
-      // The stream ended while a turn was waiting for goose_exit.
-      if (!this.closed && this.onResponseComplete) {
-        if (!failed) this.writeLine('Failed: PTY output stream closed', process.stderr)
-        this.finishTurn()
+      this.readerStopped = true
+      // The reader is gone, so a waiting turn cannot finish and later prompts would hang.
+      if (!this.closed) {
+        this.failTurn(new Error(failed ? 'PTY output stream failed' : 'PTY output stream closed'))
       }
     }
   }
@@ -208,11 +220,14 @@ export class GooseSession {
     const command = ['goose', ...flags].join(' ')
     debug('running:', command)
 
+    if (this.readerStopped) throw new Error('PTY output stream closed')
+
     // Register the completion handler before sending, so a fast turn can't finish
     // before anything is listening for it.
     this.turnEnded = false
-    const turnDone = new Promise<void>((resolve) => {
+    const turnDone = new Promise<void>((resolve, reject) => {
       this.onResponseComplete = resolve
+      this.onTurnFailed = reject
     })
     // Pressing Enter at the prompt left the cursor on a new line. Goose takes a few
     // seconds to start and reach the model, so show that the turn is underway.
