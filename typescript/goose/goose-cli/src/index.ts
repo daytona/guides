@@ -128,6 +128,7 @@ async function main() {
         if (newPorts.length > 0) return
         await new Promise((resolve) => setTimeout(resolve, 1000))
       }
+      console.error('No server port appeared within 10 seconds; the preview URL may not open yet.')
     }
 
     const startServerFromScript = async () => {
@@ -145,7 +146,8 @@ async function main() {
       // Execute server startup outside Goose so long-running/background commands
       // do not keep the turn (and `goose run`) from completing.
       await activeSandbox.process.start(`bash ${startScript}`, { cwd: home })
-      await exposeServerPorts()
+      // Port exposure is best-effort: a list/expose failure should not end the session.
+      await exposeServerPorts().catch((e) => console.error('Error exposing server port:', e))
     }
 
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout })

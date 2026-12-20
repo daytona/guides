@@ -61,6 +61,8 @@ export class GooseSession {
   // Whether the terminal cursor sits at the start of a line, so status lines can start on
   // a fresh line without leaving blank lines between them.
   private atLineStart = true
+  // Set during cleanup so an intentional PTY close is not reported as a stream failure.
+  private closed = false
 
   // workDir is the directory every turn runs in: the sandbox user's home directory.
   constructor(
@@ -122,7 +124,7 @@ export class GooseSession {
           const code = (event as GooseExitEvent).code
           this.writeLine(`Failed: goose exited with code ${code} (set DEBUG = true in src/session.ts to see its output)`, process.stderr)
         }
-        this.onResponseComplete?.()
+        this.finishTurn()
         return
       }
     }
@@ -152,12 +154,29 @@ export class GooseSession {
     }
   }
 
+  // Resolve the in-flight turn, if any, so processPrompt does not wait forever.
+  private finishTurn(): void {
+    const done = this.onResponseComplete
+    this.onResponseComplete = undefined
+    done?.()
+  }
+
   // Read the PTY output until the terminal closes.
   private async readOutput(connection: PtyDuplex): Promise<void> {
+    let failed = false
     try {
       for await (const data of connection.readable) this.handleData(data)
     } catch (e) {
+      failed = true
       debug('PTY connection closed:', e)
+      // Debug logging is off by default, so surface unexpected stream failures.
+      if (!this.closed) console.error('PTY output stream failed:', e)
+    } finally {
+      // The stream ended while a turn was waiting for goose_exit.
+      if (!this.closed && this.onResponseComplete) {
+        if (!failed) this.writeLine('Failed: PTY output stream closed', process.stderr)
+        this.finishTurn()
+      }
     }
   }
 
@@ -205,6 +224,7 @@ export class GooseSession {
   }
 
   async cleanup(): Promise<void> {
+    this.closed = true
     try {
       if (this.pty) {
         this.pty.connection.close()
