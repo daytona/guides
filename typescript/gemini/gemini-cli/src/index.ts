@@ -31,7 +31,10 @@ async function main() {
   let sandbox: Sandbox | undefined
   let session: GeminiSession | undefined
 
+  let exiting = false
   const cleanup = async (exitCode = 0) => {
+    if (exiting) return
+    exiting = true
     try {
       console.log('\nCleaning up...')
       if (session) await session.cleanup()
@@ -88,6 +91,8 @@ async function main() {
       }
     }
   } catch (error) {
+    // Closing the PTY on Ctrl+C rejects a turn in flight; cleanup already under way exits.
+    if (exiting) return
     console.error(error)
     await cleanup(1)
   }

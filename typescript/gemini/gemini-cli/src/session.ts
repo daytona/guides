@@ -45,8 +45,11 @@ export class GeminiSession {
   // across PTY chunks are preserved instead of producing corrupt characters.
   private decoder = new TextDecoder('utf-8')
   private onResponseComplete?: () => void
+  private onTurnFailed?: (error: Error) => void
   // Set during cleanup so an intentional PTY close is not reported as a stream failure.
   private closed = false
+  // True once the PTY reader has exited; later turns cannot complete.
+  private readerStopped = false
 
   constructor(private sandbox: Sandbox) {}
 
@@ -154,7 +157,16 @@ export class GeminiSession {
   private finishTurn(): void {
     const done = this.onResponseComplete
     this.onResponseComplete = undefined
+    this.onTurnFailed = undefined
     done?.()
+  }
+
+  // Reject the in-flight turn so the prompt loop stops instead of writing to a dead PTY.
+  private failTurn(error: Error): void {
+    const fail = this.onTurnFailed
+    this.onResponseComplete = undefined
+    this.onTurnFailed = undefined
+    fail?.(error)
   }
 
   // Read the PTY output until the terminal closes.
@@ -168,10 +180,10 @@ export class GeminiSession {
       // Debug logging is off by default, so surface unexpected stream failures.
       if (!this.closed) console.error('PTY output stream failed:', e)
     } finally {
-      // The stream ended while a turn was waiting for gemini_exit.
-      if (!this.closed && this.onResponseComplete) {
-        if (!failed) process.stderr.write('\nFailed: PTY output stream closed\n')
-        this.finishTurn()
+      this.readerStopped = true
+      // The reader is gone, so a waiting turn cannot finish and later prompts would hang.
+      if (!this.closed) {
+        this.failTurn(new Error(failed ? 'PTY output stream failed' : 'PTY output stream closed'))
       }
     }
   }
@@ -196,13 +208,16 @@ export class GeminiSession {
     const command = ['gemini', ...flags].join(' ')
     debug('running:', command)
 
+    if (this.readerStopped) throw new Error('PTY output stream closed')
+
     // Register the completion handler before sending, so a fast turn can't finish
     // before anything is listening for it.
     this.turnEnded = false
     this.turnSessionId = null
     this.plainOutput = null
-    const turnDone = new Promise<void>((resolve) => {
+    const turnDone = new Promise<void>((resolve, reject) => {
       this.onResponseComplete = resolve
+      this.onTurnFailed = reject
     })
     // The printf runs however gemini exits and reports its exit code as a gemini_exit line.
     this.pty!.connection.write(`${command}; printf '{"type":"gemini_exit","code":%d}\\n' $?\n`)
