@@ -44,9 +44,11 @@ export class AmpSession {
   // Whether the current command has emitted its result message
   private turnEnded = false
   // Non-JSON lines Amp printed in the current command, shown if it exits without a result
-  // message. Collection starts at ESC[?2004l, so the shell's echo of the command line is
-  // left out; it stays null if the shell never writes that sequence
+  // message. Collection starts at the beginning of the turn; ESC[?2004l resets it so the
+  // shell's echo of the command line is left out when the PTY writes that sequence
   private plainOutput: string[] | null = null
+  // Set during cleanup so an intentional PTY close is not reported as a stream failure
+  private closed = false
 
   // workDir is the directory every Amp command runs in: the sandbox user's home directory
   constructor(
@@ -139,12 +141,15 @@ export class AmpSession {
           process.stdout.write(`\n❌ Error: amp exited with code ${code}${output ? `:\n${output}` : ''}\n`)
         }
         // Signal that the response is complete
-        this.onResponseComplete?.()
+        this.finishTurn()
       }
     } catch {
       // Not valid JSON: keep it in case Amp exits without a result message
       debug('invalid JSON line:', line)
-      if (line.trim()) this.plainOutput?.push(line.trim())
+      if (line.trim() && this.plainOutput) {
+        this.plainOutput.push(line.trim())
+        if (this.plainOutput.length > MAX_PLAIN_LINES) this.plainOutput.shift()
+      }
     }
   }
 
@@ -158,7 +163,7 @@ export class AmpSession {
     this.buffer = lines.pop() || ''
     // Process each complete line
     for (const line of lines.filter((l) => l.trim())) {
-      // Amp's own output starts after the shell turns bracketed paste off
+      // Drop the shell echo once the line editor turns bracketed paste off
       if (line.includes(BRACKETED_PASTE_OFF)) this.plainOutput = []
       // Strip control sequences so the first line of each command still parses as JSON
       this.handleJsonLine(line.replace(CONTROL_SEQUENCE, ''))
@@ -173,14 +178,15 @@ export class AmpSession {
     // Register the completion handler before sending, so a fast command can't finish
     // before anything is listening for it
     this.turnEnded = false
-    this.plainOutput = null
+    this.plainOutput = []
     const commandDone = new Promise<void>((resolve) => {
       this.onResponseComplete = resolve
     })
 
     // Send command to the PTY's shell, which runs in workDir. The printf runs however amp
-    // exits and reports its exit code as an amp_exit line, which ends the turn
-    this.pty!.connection.write(`${command}; printf '{"type":"amp_exit","code":%d}\\n' $?\n`)
+    // exits and reports its exit code as an amp_exit line, which ends the turn. The leading
+    // newline keeps that line separate if Amp's last write had no trailing newline
+    this.pty!.connection.write(`${command}; printf '\\n{"type":"amp_exit","code":%d}\\n' $?\n`)
     await commandDone
   }
 
@@ -237,12 +243,29 @@ export class AmpSession {
     console.log()
   }
 
+  // Resolve the in-flight turn, if any, so runAmpCommand does not wait forever
+  private finishTurn(): void {
+    const done = this.onResponseComplete
+    this.onResponseComplete = undefined
+    done?.()
+  }
+
   // Read the PTY output until the terminal closes
   private async readOutput(connection: PtyDuplex): Promise<void> {
+    let failed = false
     try {
       for await (const data of connection.readable) this.handleData(data)
     } catch (e) {
+      failed = true
       debug('PTY connection closed:', e)
+      // Debug logging is off unless DEBUG is set, so surface unexpected stream failures
+      if (!this.closed) console.error('PTY output stream failed:', e)
+    } finally {
+      // The stream ended while a turn was waiting for amp_exit
+      if (!this.closed && this.onResponseComplete) {
+        if (!failed) process.stdout.write('\n❌ Error: PTY output stream closed\n')
+        this.finishTurn()
+      }
     }
   }
 
@@ -270,6 +293,7 @@ export class AmpSession {
 
   // Cleanup the PTY session
   async cleanup(): Promise<void> {
+    this.closed = true
     try {
       if (this.pty) {
         this.pty.connection.close()
