@@ -91,7 +91,8 @@ async function main() {
       }
     }
   } catch (error) {
-    // Closing the PTY on Ctrl+C rejects a turn in flight; cleanup already under way exits.
+    // Ctrl+C starts cleanup, which marks the session closed before the PTY closes, so a
+    // turn in flight is not rejected. If cleanup is already running, leave it to finish.
     if (exiting) return
     console.error(error)
     await cleanup(1)
