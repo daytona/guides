@@ -108,6 +108,8 @@ async function main() {
     // Configure the system prompt
     const systemPrompt = [
       'You are running in a Daytona sandbox.',
+      // Letta Code otherwise looks for a git repository to work in and asks for one
+      'Create new projects in their own folder in the current directory; they need no git repository or worktree.',
       'Run services on a port between 3000 and 9999.',
       // Preview requests reach the server through the sandbox network with an internal
       // Host header, so a server bound to localhost or one that checks the host rejects them.
