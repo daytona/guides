@@ -1,0 +1,27 @@
+typescript/letta-code/src/types.ts
+  s_85b7e6fcfe2cf6::t_fc3ced98cdd165 6,10,19,21,25,27-32,37-38,41
+typescript/letta-code/src/letta-session.ts
+  s_85b7e6fcfe2cf6::t_dd33a175912e12 7,10-16,20,29,45-46,48-50,64,66,70-73,75-77,85,92,95,98,104,145,151-153,156
+typescript/letta-code/.env.example
+  s_85b7e6fcfe2cf6::t_0203c438300a3f 5-6
+typescript/letta-code/README.md
+  s_85b7e6fcfe2cf6::t_aebc4290c46eb2 13,19,27,52-54,56,85,89-92,109,112-115,117,119,121-124,126-127
+typescript/letta-code/src/index.ts
+  s_85b7e6fcfe2cf6::t_37bb7f5354b574 32-34,39-53,55,57,60,66-71,81-86,94,98,126-128,134,140,149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a46883b860403db35115264bf1e31daf57287650",
+  "prompts": {},
+  "sessions": {
+    "s_85b7e6fcfe2cf6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d671710eaffesS86VZJMr6um6i",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
