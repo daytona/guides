@@ -7,7 +7,7 @@ A coding agent powered by [Cognition's Devin CLI](https://docs.devin.ai/cli), ru
 - **Secure sandbox execution:** The Devin CLI and any code it runs stay inside an isolated Daytona sandbox.
 - **Works on any plan:** Logs in with Devin's manual-token flow (paste a code once) and dismisses Devin's one-time setup wizard so later turns run headless - works on the free tier, no API key required.
 - **Output in your terminal:** Devin runs in the sandbox and its output is forwarded straight to your terminal. Headless `-p` turns print their result when the task finishes (Devin has no token-by-token stream format).
-- **No permission prompts:** Runs each task with `--permission-mode dangerous` so it never blocks waiting for approval.
+- **No permission prompts:** Runs each task with `--permission-mode dangerous` so it never blocks waiting for approval, and with `--respect-workspace-trust false` so Devin accepts the sandbox's home directory as its workspace without an interactive trust prompt.
 - **Multi-turn memory:** Turns after the first use `--continue`, so the conversation keeps context across prompts.
 
 ## Prerequisites
@@ -48,7 +48,7 @@ Three phases follow this pattern:
 
 - **Login** (`devin auth login --force-manual-token-flow`, interactive) bridges your local stdin into the sandbox PTY in raw mode so you can paste the code Devin asks for; `devin auth status` is the source of truth for success.
 - **One-time setup** (`devin setup`, interactive) lets you dismiss Devin's first-run onboarding wizard ("Skip for now" if you do not need a Git provider). Devin records `setup_complete` on disk, so later turns are not interrupted.
-- **Turns** (`devin -p "<prompt>" --permission-mode dangerous`, headless) run the task and print Devin's output back when it finishes. No keyboard bridge. Every turn after the first adds `--continue`, which resumes the most recent session in the working directory, so context carries across prompts.
+- **Turns** (`devin -p "<prompt>" --permission-mode dangerous --respect-workspace-trust false`, headless) run the task and print Devin's output back when it finishes. No keyboard bridge. Every turn after the first adds `--continue`, which resumes the most recent session in the working directory, so context carries across prompts.
 
 When you exit, the sandbox and the credentials stored inside it are deleted automatically.
 

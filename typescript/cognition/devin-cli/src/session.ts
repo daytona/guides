@@ -93,11 +93,13 @@ export class DevinSession {
   // Run a single headless task. `-p` is one-shot print mode, `--permission-mode
   // dangerous` auto-approves tools so the run never blocks on a prompt, and
   // `--continue` (every turn after the first) resumes the most recent session
-  // from workDir so context carries across turns.
+  // from workDir so context carries across turns. `--respect-workspace-trust false`
+  // lets the headless run work in the sandbox's fresh home directory: Devin otherwise
+  // refuses an untrusted workspace and only trusts one from an interactive session.
   async processPrompt(prompt: string): Promise<void> {
     const cont = this.resumable ? ' --continue' : ''
     const exitCode = await this.attach(
-      `${DEVIN} -p ${this.shellQuote(prompt)} --permission-mode dangerous${cont}`,
+      `${DEVIN} -p ${this.shellQuote(prompt)} --permission-mode dangerous --respect-workspace-trust false${cont}`,
       false,
     )
     // Only mark the session resumable once a turn has actually succeeded. A failed first turn
