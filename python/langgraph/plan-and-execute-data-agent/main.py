@@ -192,12 +192,16 @@ def build_graph(model: BaseChatModel):
         result = sandbox.run_code(code, timeout=180)
         stdout = result.logs.stdout
 
-        if result.error is not None or result.process.exit_code != 0:
+        # exit_code is only set when the sandbox reports one, so judge the run by its reason
+        process = result.process
+        process_failed = process.reason != "exited" or process.exit_code not in (0, None)
+        if result.error is not None or process_failed:
             if result.error is not None:
                 err = f"{result.error.name}: {result.error.value}\n" + "\n".join(result.error.traceback)
             else:
-                # e.g. the timeout interrupted the run (stderr ends with KeyboardInterrupt)
-                err = f"Run failed with exit code {result.process.exit_code}:\n{result.logs.stderr}"
+                # e.g. the timeout interrupted the run (stderr ends with KeyboardInterrupt);
+                # keep the end of stderr, where the reason is, within the retry prompt's limit
+                err = f"Run failed ({process.reason}, exit code {process.exit_code}):\n{result.logs.stderr[-1200:]}"
             err = err.strip()
             print(f"[execute] step FAILED:\n{err[:400]}")
             return {"last_error": err, "last_code": code}
