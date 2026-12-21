@@ -1,0 +1,19 @@
+typescript/kimi/kimi-cli/README.md
+  s_b7616316413c45::t_3b2969a03efd96 19,21,23,25,38,46,55,60-61,64-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0ed5110a8e4e182bc8456ded33ccb55aafa0fb20",
+  "prompts": {},
+  "sessions": {
+    "s_b7616316413c45": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d663b1eb3ffeq2QTvvzts6Dv8B",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
