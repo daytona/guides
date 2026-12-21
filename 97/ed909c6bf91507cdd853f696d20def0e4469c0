@@ -1,0 +1,19 @@
+typescript/amp/amp-sdk/README.md
+  s_5b3d20d6080d7e::t_eb248eff3b2b55 27-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "97ed909c6bf91507cdd853f696d20def0e4469c0",
+  "prompts": {},
+  "sessions": {
+    "s_5b3d20d6080d7e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d663afd7affei2WOdILHx2X078",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
