@@ -106,8 +106,8 @@ async function main() {
       // Preview requests reach the server through the sandbox network with an internal
       // Host header, so a server bound to localhost or one that checks the host rejects them.
       'Bind servers to 0.0.0.0, not localhost or 127.0.0.1, and make dev servers that check the Host header accept any host.',
-      'For Vite, write a vite.config.js with server: { host: "0.0.0.0", allowedHosts: true }, since Vite has no command-line flag for allowedHosts.',
-      `When running services on localhost, they will be accessible as: ${previewUrlPattern}`,
+      'For Vite, which has no command-line flag for allowedHosts, set server: { host: "0.0.0.0", allowedHosts: true } in its config: if the project has a vite.config.* file, edit it and keep its imports and plugins; otherwise create a vite.config.js.',
+      `When running services, they will be accessible as: ${previewUrlPattern}`,
       'When you need to start a server, DO NOT run it directly.',
       `Instead, write only the server start command to ${home}/start.sh (one command, no markdown).`,
       'After writing the start command, provide the preview URL to the user.',
