@@ -1,0 +1,19 @@
+typescript/anthropic/single-claude-agent-sdk/src/coding_agent.py
+  s_fd623dd77e8975::t_5418c4847e6671 29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2dbf93b06ba91dc60a218ac9ad723e0e9ce847b5",
+  "prompts": {},
+  "sessions": {
+    "s_fd623dd77e8975": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d67172987ffe4wqEZCFFRhqd9r",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
