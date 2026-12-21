@@ -1,0 +1,19 @@
+typescript/openai/codex-sdk/README.md
+  s_b7616316413c45::t_d57e60a4931cc0 7,30,34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9860556e6bcc6aa9183cbf95d97f056a9d32b106",
+  "prompts": {},
+  "sessions": {
+    "s_b7616316413c45": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d663b1eb3ffeq2QTvvzts6Dv8B",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
