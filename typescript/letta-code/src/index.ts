@@ -109,6 +109,10 @@ async function main() {
     const systemPrompt = [
       'You are running in a Daytona sandbox.',
       'Run services on a port between 3000 and 9999.',
+      // Preview requests reach the server through the sandbox network with an internal
+      // Host header, so a server bound to localhost or one that checks the host rejects them.
+      'Bind servers to 0.0.0.0, not localhost or 127.0.0.1, and make dev servers that check the Host header accept any host.',
+      'Vite rejects preview requests unless its config allows all hosts, and it has no command-line flag for that: before starting a Vite dev server, always write a vite.config.js with server: { host: "0.0.0.0", allowedHosts: true }.',
       `When running services on localhost, they will be accessible as: ${previewUrlPattern}`,
       'When starting a server, always give the user the preview URL to access it.',
     ].join(' ')
