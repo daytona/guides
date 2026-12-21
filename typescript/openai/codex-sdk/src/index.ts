@@ -100,6 +100,7 @@ async function main() {
       'You are running in a Daytona sandbox.',
       `Use the ${home} directory instead of /workspace for file operations.`,
       'Run services on a port between 3000 and 9999.',
+      'Start services in the background with setsid nohup <command> > <log file> 2>&1 & so they keep running after you finish.',
       `When running services on localhost, they will be accessible as: ${previewUrlPattern}`,
     ].join(' ')
     const config = `developer_instructions = "${systemPrompt}"`
