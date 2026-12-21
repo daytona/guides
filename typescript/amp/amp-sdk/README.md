@@ -32,7 +32,7 @@ Run the agent:
 npm run start
 ```
 
-The agent gets a Daytona-aware system prompt: sandbox context, the preview URL pattern, and instructions to run services on a port between 3000 and 9999 and to write server startup commands to `$HOME/start.sh` (`/root/start.sh`) instead of executing them directly in Amp.
+The agent gets a Daytona-aware system prompt: sandbox context, the preview URL pattern, and instructions to run services on a port between 3000 and 9999, bound to `0.0.0.0` and accepting any `Host` header (preview requests arrive with an internal one, so for Vite that means `server.allowedHosts: true`), and to write server startup commands to `$HOME/start.sh` (`/root/start.sh`) instead of executing them directly in Amp.
 
 The agent will:
 

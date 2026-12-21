@@ -92,6 +92,9 @@ async function main() {
     const defaultSystemPrompt = [
       'You are running in a Daytona sandbox.',
       'Run services on a port between 3000 and 9999.',
+      // Preview requests reach the server through the sandbox network with an internal
+      // Host header, so a server bound to localhost or one that checks the host rejects them.
+      'Bind servers to 0.0.0.0, not localhost or 127.0.0.1, and make dev servers that check the Host header accept any host (for Vite, set server.allowedHosts: true).',
       `When running services on localhost, they will be accessible as: ${previewUrlPattern}`,
       'When you need to start a server, DO NOT run it directly.',
       `Instead, write only the server start command to ${home}/start.sh (one command, no markdown).`,
