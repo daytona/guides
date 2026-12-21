@@ -44,7 +44,7 @@ The Secret-based flow uses `daytona.v2` from the `@daytona/sdk` version this gui
      if (!value) throw new Error('SANDBOX_ANTHROPIC_API_KEY is not set')
 
      const daytona = new Daytona()
-     // The sandbox exposes the Secret as ANTHROPIC_API_KEY (see `secrets` in src/index.ts)
+     // Attached as ANTHROPIC_API_KEY by the src/index.ts change below
      await daytona.v2.secrets.set('anthropic-api-key', value, {
        allowedDomains: ['api.anthropic.com'], // the only host the real key may be sent to
      })
