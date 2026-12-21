@@ -1,0 +1,21 @@
+typescript/cognition/devin-cli/README.md
+  s_cf7d46d67c6012::t_e9044bc0e9a551 10,51
+typescript/cognition/devin-cli/src/session.ts
+  s_cf7d46d67c6012::t_654a5e0269d9cf 96-98,102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a46eea12a16bde9385849bbf811eb2a634d081d9",
+  "prompts": {},
+  "sessions": {
+    "s_cf7d46d67c6012": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_e63422cfeffess5loRa33WVqB0",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
