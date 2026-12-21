@@ -16,6 +16,53 @@ A headless coding agent powered by [Moonshot AI's Kimi CLI](https://www.kimi.com
 - A Daytona API key from [Daytona Dashboard](https://app.daytona.com/dashboard/keys)
 - A Kimi API key from the [Kimi API Platform](https://platform.kimi.ai/console/api-keys)
 
+## Recommended: inject the key as a Daytona Secret
+
+Unchanged, this example passes the Kimi key into the sandbox as a plain environment variable, so anything running inside the sandbox - including the agent itself - can read the raw key with `env`. We recommend a [Daytona Secret](https://www.daytona.com/docs/secrets) instead: it keeps the raw value out of the sandbox entirely. The environment variable holds only an opaque placeholder (`dtns_...`), and Daytona's outbound proxy substitutes the real value into HTTPS requests at egress - and only for requests to the hosts the Secret allows. An agent that dumps the environment or exfiltrates it never sees a usable key.
+
+The Secret-based flow uses `daytona.v2.secrets` and a one-time Secret setup. Secrets are project-scoped. Your Daytona API key needs the `write:secrets` permission to create the Secret, and `write:sandboxes` plus `read:secrets` to attach it to a sandbox; older API keys may lack the secret permissions (the calls fail with 403), so create a new key in the [Daytona Dashboard](https://app.daytona.com/dashboard/keys) if needed.
+
+1. Create the Secret once for your project - in the [Daytona Dashboard](https://app.daytona.com/dashboard/secrets) (name `kimi-api-key`, allowed domain `api.moonshot.ai`) or with a one-off script (save as `create-secret.ts` next to this guide's `.env` and run `npx tsx create-secret.ts`):
+
+   ```typescript
+   import { Daytona } from '@daytona/sdk'
+   import * as dotenv from 'dotenv'
+
+   dotenv.config()
+
+   async function main() {
+     const value = process.env.SANDBOX_KIMI_API_KEY
+     if (!value) throw new Error('SANDBOX_KIMI_API_KEY is not set')
+
+     const daytona = new Daytona()
+     await daytona.v2.secrets.set('kimi-api-key', value, {
+       allowedDomains: ['api.moonshot.ai'], // the only host the real key may be sent to
+     })
+   }
+
+   main()
+   ```
+
+2. In `src/index.ts`, swap the `KIMI_API_KEY` env var for the Secret. `env` sets the name of the environment variable that holds the placeholder inside the sandbox, so the CLI finds it as `KIMI_API_KEY`. Only the API key is secret - `KIMI_BASE_URL` and `KIMI_MODEL_NAME` carry no credentials and stay plain env vars, and all three variables remain required by the CLI:
+
+   ```diff
+    sandbox = await daytona.v2.create({
+      env: {
+   -    KIMI_API_KEY: kimiApiKey,
+        KIMI_BASE_URL: 'https://api.moonshot.ai/v1',
+        KIMI_MODEL_NAME: 'kimi-k3',
+      },
+   +  secrets: [{ name: 'kimi-api-key', env: 'KIMI_API_KEY' }],
+      lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete' },
+    })
+   ```
+
+3. The example no longer needs the Kimi key at runtime: delete the `SANDBOX_KIMI_API_KEY` check at the top of `main()` in `src/index.ts`, and keep only `DAYTONA_API_KEY` in `.env`.
+
+Inside the sandbox, `env` now shows `KIMI_API_KEY=dtns_...`, yet the CLI still authenticates: it sends the key as an HTTPS request header to `api.moonshot.ai`, where the proxy swaps in the real value. Substitution happens only in HTTPS requests toward allowed hosts - requests to any other host carry the harmless placeholder. See the [Secrets documentation](https://www.daytona.com/docs/secrets#substitution-scope) for the full substitution scope.
+
+To skip the Secret, run the example unchanged with `SANDBOX_KIMI_API_KEY` in `.env`: simpler, but the key is then readable by any code executed in the sandbox.
+
 ## Setup
 
 1. Install dependencies:
@@ -24,7 +71,7 @@ A headless coding agent powered by [Moonshot AI's Kimi CLI](https://www.kimi.com
    npm install
    ```
 
-2. Copy `.env.example` to `.env` and add your API keys:
+2. Copy `.env.example` to `.env` and add your API keys (with the [recommended Daytona Secret](#recommended-inject-the-key-as-a-daytona-secret), `SANDBOX_KIMI_API_KEY` is only needed once, to create the Secret):
 
    ```bash
    DAYTONA_API_KEY=your_daytona_key
@@ -46,49 +93,6 @@ The script uses the Daytona v2 API (`daytona.v2`). It creates a sandbox from the
 Each turn opens its own PTY with `sandbox.pty.attach()`, passing the Kimi command itself rather than starting an interactive shell. This buys two things. First, the output you see is exactly what Kimi prints, with no shell prompt or echoed command around it, so it looks the same as running Kimi on your own machine. Second, the PTY closes the moment Kimi exits, which is how the script knows the turn has finished. Every PTY starts in the sandbox user's home directory (`/root`), which the script resolves once from `$HOME`.
 
 Every prompt runs `kimi -p "<prompt>" --yolo`: `-p` processes a single prompt and exits, and `--yolo` auto-approves tool calls so the run never blocks on a confirmation. Every turn after the first adds `-C`, which continues the most recent session from the working directory, so context carries across prompts even though each turn is a separate CLI invocation. Kimi persists those sessions inside the sandbox; when you exit, the sandbox and everything stored inside it are deleted automatically.
-
-## Alternative: inject the key as a Daytona Secret
-
-The quickstart passes the Kimi key into the sandbox as a plain environment variable, so anything running inside the sandbox - including the agent itself - can read the raw key with `env`. [Daytona Secrets](https://www.daytona.com/docs/secrets) keep the raw value out of the sandbox entirely: the environment variable holds only an opaque placeholder (`dtns_...`), and Daytona's outbound proxy substitutes the real value into HTTPS requests at egress - and only for requests to the hosts the Secret allows. An agent that dumps the environment or exfiltrates it never sees a usable key.
-
-The Secret-based flow uses `daytona.v2.secrets` and a one-time Secret setup:
-
-1. Create the Secret once for your project - in the [Daytona Dashboard](https://app.daytona.com/dashboard/secrets) or with a one-off script (save as `create-secret.ts` next to this guide's `.env` and run `npx tsx create-secret.ts`). A sandbox exposes a Secret as an environment variable of the same name, so name it `KIMI_API_KEY`:
-
-   ```typescript
-   import { Daytona } from '@daytona/sdk'
-   import * as dotenv from 'dotenv'
-
-   dotenv.config()
-
-   async function main() {
-     const value = process.env.SANDBOX_KIMI_API_KEY
-     if (!value) throw new Error('SANDBOX_KIMI_API_KEY is not set')
-
-     const daytona = new Daytona()
-     await daytona.v2.secrets.set('KIMI_API_KEY', value, {
-       allowedDomains: ['api.moonshot.ai'], // the only host the real key may be sent to
-     })
-   }
-
-   main()
-   ```
-
-2. In `src/index.ts`, swap the `KIMI_API_KEY` env var for the Secret's name in `secrets`. Only the API key is secret - `KIMI_BASE_URL` and `KIMI_MODEL_NAME` carry no credentials and stay plain env vars, and all three variables remain required by the CLI:
-
-   ```diff
-    sandbox = await daytona.v2.create({
-      env: {
-   -    KIMI_API_KEY: kimiApiKey,
-        KIMI_BASE_URL: 'https://api.moonshot.ai/v1',
-        KIMI_MODEL_NAME: 'kimi-k3',
-      },
-   +  secrets: ['KIMI_API_KEY'],
-      lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete' },
-    })
-   ```
-
-Inside the sandbox, `env` now shows `KIMI_API_KEY=dtns_...`, yet the CLI still authenticates: it sends the key as an HTTPS request header to `api.moonshot.ai`, where the proxy swaps in the real value. Substitution happens only in HTTPS requests toward allowed hosts - requests to any other host carry the harmless placeholder. See the [Secrets documentation](https://www.daytona.com/docs/secrets#substitution-scope) for the full substitution scope.
 
 ## Example Output
 
