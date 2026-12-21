@@ -1,0 +1,19 @@
+typescript/letta-code/README.md
+  s_5b3d20d6080d7e::t_5e2db2b283c0b5 50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "449c29e8a7e7c0ad62c844da368e54159d1d3f21",
+  "prompts": {},
+  "sessions": {
+    "s_5b3d20d6080d7e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d663afd7affei2WOdILHx2X078",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
