@@ -32,14 +32,14 @@ Run the agent:
 npm run start
 ```
 
-The agent gets a Daytona-aware system prompt: sandbox context, the preview URL pattern, and instructions to run services on a port between 3000 and 9999, bound to `0.0.0.0` and accepting any `Host` header (preview requests arrive with an internal one, so for Vite that means `server.allowedHosts: true`), and to write server startup commands to `$HOME/start.sh` (`/root/start.sh`) instead of executing them directly in Amp.
+The agent gets a Daytona-aware system prompt: sandbox context, the preview URL pattern, and instructions to run services on a port between 3000 and 9999, bound to `0.0.0.0` and accepting any `Host` header (preview requests arrive with an internal one, so for Vite that means `server.allowedHosts: true`, added to the project's existing Vite config), and to write server startup commands to `$HOME/start.sh` (`/root/start.sh`) instead of executing them directly in Amp.
 
 The agent will:
 
 1. Create a Daytona sandbox with the Daytona v2 API (`daytona.v2`) from the official `node:22-bookworm` image, because the Amp CLI is installed with npm and the default Daytona v2 image has no Node.js. The sandbox is deleted automatically after one hour (`lifecyclePolicy`); raise `timeoutSeconds` in `src/index.ts` for longer sessions
 2. Install the Amp CLI in the sandbox
 3. Start an interactive prompt loop using CLI-per-turn mode with thread continuity
-4. If `/root/start.sh` exists after a turn, move it aside (so the server starts once) and run it as a background process with `sandbox.process.start()`, then expose the port the server listens on as a private preview URL. The link Amp shares opens in your browser after you sign in to Daytona. To share a preview with someone without a Daytona account, expose the port publicly with `sandbox.ports.expose(port, { public: true })` or create a [signed preview URL](https://www.daytona.com/docs/preview#create-signed-preview-urls) with `sandbox.ports.signedPreviewLink(port)`
+4. If `/root/start.sh` exists after a turn, move it aside (so the server starts once) and run it as a background process with `sandbox.process.start()`, then expose the port the server listens on as a private preview URL. The link Amp shares opens in your browser after you sign in to Daytona. To share a preview with someone without a Daytona account, expose the port publicly with `sandbox.ports.expose(port, { public: true })` or create a [signed preview URL](https://www.daytona.com/docs/preview#create-signed-preview-urls) with `sandbox.ports.signedPreviewLink(port, { expiresInSeconds: 3600 })` (signed URLs expire after 60 seconds by default)
 
 Example session:
 
