@@ -26,6 +26,7 @@ Use the {} directory instead of /workspace for file operations.
 Your preview URL for port 80 is: {}.
 This is an example of the preview URL format.
 When you start other services, they will follow the same pattern on other ports.
+Bind services to 0.0.0.0, not localhost or 127.0.0.1; for Vite dev servers also set server.allowedHosts: true.
 """.format(os.path.expanduser('~'), os.environ.get('PREVIEW_URL', ''))
 
 # Create an agent instance
