@@ -18,11 +18,11 @@ A headless coding agent powered by [Moonshot AI's Kimi CLI](https://www.kimi.com
 
 ## Recommended: inject the key as a Daytona Secret
 
-Unchanged, this example passes the Kimi key into the sandbox as a plain environment variable, so anything running inside the sandbox - including the agent itself - can read the raw key with `env`. We recommend a [Daytona Secret](https://www.daytona.com/docs/secrets) instead: it keeps the raw value out of the sandbox entirely. The environment variable holds only an opaque placeholder (`dtns_...`), and Daytona's outbound proxy substitutes the real value into HTTPS requests at egress - and only for requests to the hosts the Secret allows. An agent that dumps the environment or exfiltrates it never sees a usable key.
+By default, this example passes the Kimi key into the sandbox as a plain environment variable, so anything running inside the sandbox - including the agent itself - can read the raw key with `env`. We recommend a [Daytona Secret](https://www.daytona.com/docs/secrets) instead: it keeps the raw value out of the sandbox entirely. The environment variable holds only an opaque placeholder (`dtns_...`), and Daytona's outbound proxy substitutes the real value into HTTPS requests at egress - and only for requests to the hosts the Secret allows. An agent that dumps the environment or exfiltrates it never sees a usable key.
 
 The Secret-based flow uses `daytona.v2.secrets` and a one-time Secret setup. Secrets are project-scoped. Your Daytona API key needs the `write:secrets` permission to create the Secret, and `write:sandboxes` plus `read:secrets` to attach it to a sandbox; older API keys may lack the secret permissions (the calls fail with 403), so create a new key in the [Daytona Dashboard](https://app.daytona.com/dashboard/keys) if needed.
 
-1. Create the Secret once for your project - in the [Daytona Dashboard](https://app.daytona.com/dashboard/secrets) (name `kimi-api-key`, allowed domain `api.moonshot.ai`) or with a one-off script (save as `create-secret.ts` next to this guide's `.env` and run `npx tsx create-secret.ts`):
+1. Create the Secret once for your project - in the [Daytona Dashboard](https://app.daytona.com/dashboard/secrets) (name `kimi-api-key`, allowed domain `api.moonshot.ai`) or with a one-off script: after the [Setup](#setup) steps below (`npm install`, and a `.env` with both keys), save the script as `create-secret.ts` next to `.env` and run `npx tsx create-secret.ts`:
 
    ```typescript
    import { Daytona } from '@daytona/sdk'
