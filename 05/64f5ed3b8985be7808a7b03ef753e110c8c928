@@ -1,0 +1,21 @@
+python/dspy-rlms/README.md
+  s_36e99a6937405f::t_d52f4f1eb2ab2c 20
+python/dspy-rlms/pyproject.toml
+  s_36e99a6937405f::t_11d21489e332ef 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0564f5ed3b8985be7808a7b03ef753e110c8c928",
+  "prompts": {},
+  "sessions": {
+    "s_36e99a6937405f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d66aadef9ffeZAY9W8DSGMtEoj",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
