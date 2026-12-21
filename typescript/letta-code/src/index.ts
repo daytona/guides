@@ -46,6 +46,8 @@ async function main() {
     const response = await fetch(`https://api.letta.com/v1/agents/${agentId}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${process.env.SANDBOX_LETTA_API_KEY}` },
+      // Don't let a stalled request keep the script from exiting
+      signal: AbortSignal.timeout(10_000),
     })
     if (!response.ok && response.status !== 404) {
       throw new Error(`HTTP ${response.status} deleting Letta agent ${agentId}`)
@@ -91,7 +93,7 @@ async function main() {
     const activeSandbox = sandbox
 
     // Register cleanup handler on process exit
-    process.once('SIGINT', () => cleanup())
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => cleanup())
 
     // Install Letta Code in the sandbox
     console.log('Installing Letta Code...')
@@ -114,8 +116,8 @@ async function main() {
       // Preview requests reach the server through the sandbox network with an internal
       // Host header, so a server bound to localhost or one that checks the host rejects them.
       'Bind servers to 0.0.0.0, not localhost or 127.0.0.1, and make dev servers that check the Host header accept any host.',
-      'Vite rejects preview requests unless its config allows all hosts, and it has no command-line flag for that: before starting a Vite dev server, always write a vite.config.js with server: { host: "0.0.0.0", allowedHosts: true }.',
-      `When running services on localhost, they will be accessible as: ${previewUrlPattern}`,
+      'Vite rejects preview requests unless its config allows all hosts, and it has no command-line flag for that: before starting a Vite dev server, add server: { host: "0.0.0.0", allowedHosts: true } to the existing vite.config.* file, keeping its other settings, or create a vite.config.js with it if there is none.',
+      `When running services, they will be accessible as: ${previewUrlPattern}`,
       'When starting a server, always give the user the preview URL to access it.',
     ].join(' ')
 
@@ -132,6 +134,13 @@ async function main() {
     lettaSession = new LettaSession(sandbox)
     await lettaSession.initialize(systemPrompt, model)
     const activeSession = lettaSession
+
+    // Letta Code can also exit while the prompt waits for input: report it and clean up
+    activeSession.exited.catch((error) => {
+      if (exiting) return
+      console.error(error)
+      cleanup(1)
+    })
 
     // Set up readline interface for user input
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout })

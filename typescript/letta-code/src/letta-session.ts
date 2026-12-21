@@ -54,8 +54,8 @@ export class LettaSession {
   private agentInitialized = false
   // Output Letta prints before the agent initializes, such as a connection error
   private startupOutput = ''
-  // Rejects once Letta Code exits, which closes the PTY
-  private exited: Promise<never> = new Promise(() => {})
+  // Rejects once Letta Code exits, which closes the PTY, or the PTY connection fails
+  exited: Promise<never> = new Promise(() => {})
 
   constructor(private sandbox: Sandbox) {}
 
@@ -132,13 +132,10 @@ export class LettaSession {
     console.log('\n')
   }
 
-  // Reads the PTY output until the terminal closes, when Letta Code exits
+  // Reads the PTY output until the terminal closes, when Letta Code exits. A connection
+  // error, such as the one deleting the sandbox causes, rejects with its cause.
   private async readOutput(connection: PtyDuplex): Promise<void> {
-    try {
-      for await (const data of connection.readable) this.handleData(data)
-    } catch {
-      // The connection closes when the sandbox is deleted
-    }
+    for await (const data of connection.readable) this.handleData(data)
   }
 
   // Initializes the Letta Code session

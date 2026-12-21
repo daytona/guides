@@ -34,7 +34,7 @@ export interface ErrorMessage {
 
 export interface ResultMessage {
   type: 'result'
-  subtype: 'success' | 'error'
+  subtype: 'success' | 'interrupted' | 'error' | 'queued'
   result: string | null
 }
 
