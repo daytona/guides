@@ -45,7 +45,8 @@ async def run_query(prompt):
     if isinstance(message, AssistantMessage):
       for block in message.content:
         if isinstance(block, TextBlock):
-          text = block.text
+          # Indent a line that matches the marker, so the response can't end the turn early
+          text = "\n".join(" " + line if line == TURN_END_MARKER else line for line in block.text.split("\n"))
           if not text.endswith("\n"):
             text = text + "\n"
           sys.stdout.write(text)
