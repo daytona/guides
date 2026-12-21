@@ -45,7 +45,7 @@ The Secret-based flow uses `daytona.v2.secrets` and needs a one-time Secret setu
      if (!value) throw new Error('SANDBOX_AMP_API_KEY is not set')
 
      const daytona = new Daytona()
-     // The sandbox exposes the Secret as AMP_API_KEY (see `secrets` in src/index.ts)
+     // Attached as AMP_API_KEY by the src/index.ts change below
      await daytona.v2.secrets.set('amp-api-key', value, {
        allowedDomains: ['ampcode.com'], // the only host the real key may be sent to
      })
