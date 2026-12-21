@@ -1,0 +1,19 @@
+python/langgraph/plan-and-execute-data-agent/README.md
+  s_36e99a6937405f::t_8a455a4e2d4907 138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f831b928cb92825a330534a9e5e5d16e3916700f",
+  "prompts": {},
+  "sessions": {
+    "s_36e99a6937405f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d66aadef9ffeZAY9W8DSGMtEoj",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
