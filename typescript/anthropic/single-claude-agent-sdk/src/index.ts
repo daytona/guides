@@ -112,7 +112,7 @@ async function main() {
 
     // Install the Claude Agent SDK
     console.log('Installing Agent SDK...')
-    const install = await sandbox.exec('python3 -m pip install claude-agent-sdk==0.1.19', {
+    const install = await sandbox.exec('python3 -m pip install claude-agent-sdk==0.2.200', {
       executionTimeoutSeconds: 300,
     })
     if (install.exitCode !== 0) throw new Error('Error installing Agent SDK: ' + install.stderr)
