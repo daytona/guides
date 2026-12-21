@@ -236,8 +236,10 @@ export class AmpSession {
       // Continue existing thread. Place -x before subcommand so it's treated as a global option.
       await this.runAmpCommand(['-x', this.shellQuote(prompt), 'threads', 'continue', this.threadId])
     } else {
-      // Start new thread; thread/session id should be captured from streamed JSON init message
-      await this.runAmpCommand(['-x', this.shellQuote(prompt)])
+      // Start new thread; thread/session id should be captured from streamed JSON init message.
+      // Amp archives threads that --execute creates once the command finishes, and an
+      // archived thread cannot be continued, so keep this one unarchived for later turns.
+      await this.runAmpCommand(['-x', this.shellQuote(prompt), '--no-archive-after-execute'])
 
       // If we still don't have a threadId from the stream, fall back to parsing `amp threads list`
       if (!this.threadId) {
