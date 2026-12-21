@@ -17,7 +17,7 @@ DSPy's [RLM (Recursive Language Model)](https://dspy.ai/) module gives an LLM a 
 
 ## Requirements
 
-- **Python:** Version 3.10 or higher
+- **Python:** Version 3.10 to 3.14 (DSPy 3.2.1 does not support Python 3.15)
 
 ## Environment Variables
 
