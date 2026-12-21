@@ -10,12 +10,13 @@ This example runs a Letta Code agent inside a Daytona sandbox. You can interact 
 
 - **Secure sandbox execution:** The agent operates within a controlled environment, along with code or commands run by the agent.
 - **Letta Code integration:** Includes the full capabilities of Letta Code, including reading and editing code files, running shell commands, and persistent memory.
-- **Stateful Agents:** Letta Code uses stateful agents under the hood (with the Letta API), which have built-in memory and can be resumed across sandbox sessions. Agents can also be viewed in Letta's [Agent Development Environment](https://app.letta.com/).
+- **Stateful Agents:** Letta Code uses stateful agents under the hood (with the Letta API), which have built-in memory that carries across the turns of a session. While the script runs, the agent can also be viewed in Letta's [Agent Development Environment](https://app.letta.com/); the script deletes it on exit.
 - **Preview deployed apps:** Use Daytona preview URLs to view and interact with your deployed applications.
 
 ## Prerequisites
 
 - **Node.js:** Version 22.15 or higher is required
+- **Letta account:** Letta Cloud runs the agent and its model calls. On the Free plan, model calls need credits or a connected model provider key (BYOK), and an organization can keep at most 3 agents. The script creates one agent per run and deletes it on exit.
 
 ## Environment Variables
 
@@ -23,6 +24,7 @@ To run this example, you need to set the following environment variables:
 
 - `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.com/dashboard/keys)
 - `SANDBOX_LETTA_API_KEY`: Required to run Letta Code. Get it from [Letta Platform](https://app.letta.com/api-keys)
+- `LETTA_MODEL` (optional): The model handle the agent runs on. Defaults to `openai/gpt-5.4-mini`; any model your Letta organization can use works (`GET https://api.letta.com/v1/models/` lists their handles).
 
 Create a `.env` file in the project directory with these variables.
 
@@ -47,11 +49,11 @@ Create a `.env` file in the project directory with these variables.
 When this example is run, the agent follows the following workflow:
 
 1. A new Daytona sandbox is created from the official `node:22-bookworm` image, because Letta Code is an npm package and the default Daytona v2 image has no Node.js. The sandbox is deleted automatically after one hour (`lifecyclePolicy`); raise `timeoutSeconds` in `src/index.ts` for longer sessions.
-2. Letta Code is installed in the sandbox.
-3. Letta Code is launched in [bidirectional headless mode](https://docs.letta.com/letta-code/headless#bidirectional-mode) with a Daytona-specific system prompt, in a PTY that runs it from the sandbox user's home directory (`/root`). If Letta Code exits, for example because it cannot authenticate, the script prints its output and deletes the sandbox.
-4. User queries are passed to the agent as JSON, and JSON responses are parsed and displayed to the user.
+2. Letta Code `0.34.110` is installed in the sandbox. The sandbox sets `DISABLE_AUTOUPDATER=1`, because Letta Code otherwise updates itself to the latest release every time it starts.
+3. Letta Code is launched in [bidirectional headless mode](https://docs.letta.com/letta-code/headless#bidirectional-mode) in a PTY that runs it from the sandbox user's home directory (`/root`). `--new-agent` creates a new agent on the chosen model (`-m`) with a Daytona-specific system prompt (`--system-custom`), and `--yolo` approves its tool calls. The system prompt gives the agent the preview URL pattern and asks it to run servers on a port between 3000 and 9999. If Letta Code exits, for example because it cannot authenticate, the script prints its output and deletes the sandbox.
+4. User queries are passed to the agent as JSON. Every query goes to the same agent and conversation, so the agent remembers earlier turns. The JSON responses are parsed: each tool call is shown as it starts, and the agent's final response is displayed when the turn ends. An error, such as a model the organization cannot use or missing credits, is shown and also ends the turn.
 5. After each query, every port between 3000 and 9999 that a service listens on is exposed as a private preview URL. The links the agent shares open in your browser after you sign in to Daytona. To share a preview with someone without a Daytona account, expose the port publicly with `sandbox.ports.expose(port, { public: true })` or create a [signed preview URL](https://www.daytona.com/docs/preview#create-signed-preview-urls) with `sandbox.ports.signedPreviewLink(port)`.
-6. When the script is terminated, the sandbox is deleted.
+6. When the script is terminated, the sandbox is deleted, and the Letta agent is deleted through the Letta API, so repeated runs don't hit the plan's agent limit.
 
 ## Alternative: inject the key as a Daytona Secret
 
@@ -80,11 +82,14 @@ The Secret-based flow uses `daytona.v2.secrets` and needs a one-time Secret setu
    main()
    ```
 
-2. In `src/index.ts`, swap the `LETTA_API_KEY` env var for the Secret's name in `secrets`:
+2. In `src/index.ts`, swap the `LETTA_API_KEY` env var for the Secret's name in `secrets`. `DISABLE_AUTOUPDATER` carries no credentials and stays a plain env var, and the script still reads `SANDBOX_LETTA_API_KEY` on your machine to delete the agent on exit:
 
    ```diff
     sandbox = await daytona.v2.create(image.id, {
-   -  env: { LETTA_API_KEY: process.env.SANDBOX_LETTA_API_KEY },
+      env: {
+   -    LETTA_API_KEY: process.env.SANDBOX_LETTA_API_KEY,
+        DISABLE_AUTOUPDATER: '1',
+      },
    +  secrets: ['LETTA_API_KEY'],
       lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete' },
     })
@@ -101,30 +106,25 @@ Starting Letta Code...
 Initializing agent...
 Agent initialized. Press Ctrl+C at any time to exit.
 
-You: make and run a lunar lander web server
+User: Remember this codeword for later: LYNX-9. Create a tiny Python web server at /root/app/server.py (standard library only) on port 3000 that answers GET / with the plain text 'hello from letta'. Start it in the background so it keeps running after your turn, check that it responds, and give me the preview URL.
 Thinking...
 
-🔧 TodoWrite
-🔧 Write /root/workspace/index.html
-🔧 TodoWrite
-🔧 Start HTTP server on port 8000
-🔧 BashOutput
-🔧 TodoWrite
-Perfect! 🚀 Your Lunar Lander game is now running!
+🔧 Create and start the Python web server
+🔧 Create and start the Python web server
+🔧 Verify the server responds
+Done — server is running.
 
-Play the game here: https://8000-<sandbox-id>.ash-1.daytonaproxy03.net
+Preview URL: https://3000-<sandbox-id>.ash-1.daytonaproxy03.net/
 
-## How to Play:
-- ↑ / W - Fire main thruster (slow descent)
-- ← / A - Fire left thruster (move right)
-- → / D - Fire right thruster (move left)
+Codeword noted: LYNX-9
 
-## Objective:
-Land on the green landing pad with:
-- Vertical speed < 2 m/s
-- Horizontal speed < 1 m/s
+User: What codeword did I give you in my first message, and which port is your server listening on? Answer from memory without running any tools.
+Thinking...
 
-Watch your fuel! You start with 1000 units and each thruster burns fuel. The lander starts with some horizontal drift to make it challenging. Good luck, astronaut! 🌙
+LYNX-9, port 3000.
+
+User: ^C
+Cleaning up...
 ```
 
 ## License

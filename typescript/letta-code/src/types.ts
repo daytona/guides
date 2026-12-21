@@ -3,26 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-// Letta message type definitions
+// Letta Code stream-json message type definitions (the subset this example uses)
 export interface SystemMessage {
   type: 'system'
   subtype: 'init'
-}
-
-export interface ReasoningMessage {
-  type: 'message'
-  message_type: 'reasoning_message'
-  reasoning: string
-  uuid: string
-  seq_id: number
-}
-
-export interface AssistantMessage {
-  type: 'message'
-  message_type: 'assistant_message'
-  content: string
-  uuid: string
-  seq_id: number
+  agent_id?: string
 }
 
 export interface ToolCall {
@@ -31,33 +16,26 @@ export interface ToolCall {
   arguments?: string
 }
 
-export interface ApprovalRequestMessage {
+export interface ToolCallMessage {
   type: 'message'
-  message_type: 'approval_request_message'
+  message_type: 'tool_call_message'
   tool_call: ToolCall
-  uuid: string
-  seq_id: number
 }
 
-export interface StopReasonMessage {
+export interface OtherMessage {
   type: 'message'
-  message_type: 'stop_reason'
-  stop_reason: string
-  uuid: string
-  seq_id: number
+  message_type: 'assistant_message' | 'reasoning_message' | 'tool_return_message' | 'stop_reason' | 'usage_statistics'
+}
+
+export interface ErrorMessage {
+  type: 'error'
+  message: string
 }
 
 export interface ResultMessage {
   type: 'result'
-  result: string
-  otid: string
-  seq_id: number
+  subtype: 'success' | 'error'
+  result: string | null
 }
 
-export type LettaMessage =
-  | SystemMessage
-  | ReasoningMessage
-  | AssistantMessage
-  | ApprovalRequestMessage
-  | StopReasonMessage
-  | ResultMessage
+export type LettaMessage = SystemMessage | ToolCallMessage | OtherMessage | ErrorMessage | ResultMessage

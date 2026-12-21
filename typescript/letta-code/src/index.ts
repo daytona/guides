@@ -29,24 +29,46 @@ async function main() {
     process.exit(1)
   }
 
+  // The model the agent runs on: any model handle your Letta organization can use
+  const model = process.env.LETTA_MODEL || 'openai/gpt-5.4-mini'
+
   // Initialize the Daytona client
   const daytona = new Daytona({ apiKey })
 
   let sandbox: Sandbox | undefined
+  let lettaSession: LettaSession | undefined
 
-  // Reusable cleanup handler to delete the sandbox on exit
+  // Delete the Letta agent this run created, so repeated runs don't pile up agents
+  // (Letta plans limit how many agents an organization can keep)
+  const deleteAgent = async () => {
+    const agentId = lettaSession?.agentId
+    if (!agentId) return
+    const response = await fetch(`https://api.letta.com/v1/agents/${agentId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${process.env.SANDBOX_LETTA_API_KEY}` },
+    })
+    if (!response.ok && response.status !== 404) {
+      throw new Error(`HTTP ${response.status} deleting Letta agent ${agentId}`)
+    }
+  }
+
+  // Reusable cleanup handler to delete the sandbox and the Letta agent on exit
   let exiting = false
-  const cleanup = async () => {
+  const cleanup = async (exitCode = 0) => {
     if (exiting) return
     exiting = true
+    console.log('\nCleaning up...')
     try {
-      console.log('\nCleaning up...')
       if (sandbox) await sandbox.delete()
     } catch (e) {
       console.error('Error deleting sandbox:', e)
-    } finally {
-      process.exit(0)
     }
+    try {
+      await deleteAgent()
+    } catch (e) {
+      console.error('Error deleting Letta agent:', e)
+    }
+    process.exit(exitCode)
   }
 
   try {
@@ -56,7 +78,12 @@ async function main() {
     console.log('Creating sandbox...')
     const image = await daytona.v2.images.pull('node:22-bookworm')
     sandbox = await daytona.v2.create(image.id, {
-      env: { LETTA_API_KEY: process.env.SANDBOX_LETTA_API_KEY },
+      env: {
+        LETTA_API_KEY: process.env.SANDBOX_LETTA_API_KEY,
+        // Keep the pinned Letta Code version: it otherwise updates itself to the latest
+        // release every time it starts
+        DISABLE_AUTOUPDATER: '1',
+      },
       // Delete the sandbox one hour after creation, even if this script never
       // cleans up. Raise timeoutSeconds for longer sessions.
       lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete' },
@@ -64,11 +91,11 @@ async function main() {
     const activeSandbox = sandbox
 
     // Register cleanup handler on process exit
-    process.once('SIGINT', cleanup)
+    process.once('SIGINT', () => cleanup())
 
     // Install Letta Code in the sandbox
     console.log('Installing Letta Code...')
-    await sandbox.exec('npm install -g @letta-ai/letta-code@0.12.5').then((r) => {
+    await sandbox.exec('npm install -g @letta-ai/letta-code@0.34.110').then((r) => {
       if (r.exitCode) throw new Error('Error installing Letta Code: ' + r.output)
     })
 
@@ -96,20 +123,21 @@ async function main() {
     }
 
     // Start Letta Code using PTY for bidirectional communication
-    const lettaSession = new LettaSession(sandbox)
-    await lettaSession.initialize(systemPrompt)
+    lettaSession = new LettaSession(sandbox)
+    await lettaSession.initialize(systemPrompt, model)
+    const activeSession = lettaSession
 
     // Set up readline interface for user input
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
 
     // Register cleanup handler on readline SIGINT
-    rl.once('SIGINT', cleanup)
+    rl.once('SIGINT', () => cleanup())
 
     // Start the interactive prompt loop
     while (true) {
       const prompt = await new Promise<string>((resolve) => rl.question('User: ', resolve))
       if (prompt.trim()) {
-        await lettaSession.processPrompt(prompt)
+        await activeSession.processPrompt(prompt)
         await exposeListeningPorts()
       }
     }
@@ -118,8 +146,7 @@ async function main() {
     // already under way exits.
     if (exiting) return
     console.error(error)
-    if (sandbox) await sandbox.delete()
-    process.exit(1)
+    await cleanup(1)
   }
 }
 
