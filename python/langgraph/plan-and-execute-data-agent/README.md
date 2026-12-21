@@ -135,7 +135,7 @@ Most-commented open issue:
   25 comments, opened by MarioAlessandroNapoli on 2026-04-05.
 ```
 
-The retry path still exists for genuine code failures (syntax errors, runtime exceptions, the LLM hallucinating a non-existent method, a bad SQL query). When a step fails (`result.error` is set, or the run does not exit cleanly: a non-zero exit code or a `result.process.reason` other than `exited`, for example when the 180-second timeout interrupts it), the `execute` node serializes the error and traceback into `state["last_error"]`; `check` sees the populated error, increments `attempts`, and `route_from_check` sends control back to `execute` with the failing code and traceback included in the next prompt, up to `max_attempts` times.
+The retry path still exists for genuine code failures (syntax errors, runtime exceptions, the LLM hallucinating a non-existent method, a bad SQL query). When a step fails (`result.error` is set, or the run does not exit cleanly: a non-zero exit code or a `result.process.reason` other than `exited`, for example when the 180-second timeout interrupts it), the `execute` node stores the failure details in `state["last_error"]`: the error and its traceback when the run reports one, otherwise the process reason, exit code, and the end of stderr. `check` sees the populated error, increments `attempts`, and `route_from_check` sends control back to `execute` with the failing code and those details in the next prompt, up to `max_attempts` times.
 
 ## License
 
