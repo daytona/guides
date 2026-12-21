@@ -102,7 +102,8 @@ async function main() {
       'Run services on a port between 3000 and 9999.',
       'Bind services to 0.0.0.0, not localhost or 127.0.0.1; for Vite dev servers also set server.allowedHosts: true.',
       'Start services in the background with setsid nohup <command> > <log file> 2>&1 & so they keep running after you finish.',
-      `When running services on localhost, they will be accessible as: ${previewUrlPattern}`,
+      'Before you finish, wait until each service you started responds on its port.',
+      `When running services, they will be accessible as: ${previewUrlPattern}`,
     ].join(' ')
     const config = `developer_instructions = "${systemPrompt}"`
     await sandbox.fs.mkdir(`${home}/.codex`)

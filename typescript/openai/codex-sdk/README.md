@@ -48,7 +48,7 @@ When this example is run, the agent follows the following workflow:
 1. A new Daytona sandbox is created from the official `node:22-bookworm` image, because the agent needs Node.js. The sandbox is deleted automatically after one hour (`lifecyclePolicy`); raise `timeoutSeconds` in `src/index.ts` for longer sessions.
 2. The Codex system prompt is written to `.codex/config.toml` in the sandbox user's home directory (`/root`), and the agent package is uploaded and installed.
 3. Each user query starts the agent as a background process in the sandbox; its output is streamed back and displayed as it arrives.
-4. After each query, every port between 3000 and 9999 that a service listens on is exposed as a private preview URL. The links the agent shares open in your browser after you sign in to Daytona. To share a preview with someone without a Daytona account, expose the port publicly with `sandbox.ports.expose(port, { public: true })` or create a [signed preview URL](https://www.daytona.com/docs/preview#create-signed-preview-urls) with `sandbox.ports.signedPreviewLink(port)`.
+4. After each query, every port between 3000 and 9999 that a service listens on is exposed as a private preview URL. The links the agent shares open in your browser after you sign in to Daytona. To share a preview with someone without a Daytona account, expose the port publicly with `sandbox.ports.expose(port, { public: true })` or create a [signed preview URL](https://www.daytona.com/docs/preview#create-signed-preview-urls) with `sandbox.ports.signedPreviewLink(port, { expiresInSeconds: 3600 })` (signed URLs expire after 60 seconds by default).
 5. When the script is terminated, the sandbox is deleted.
 
 ## Alternative: inject the key as a Daytona Secret
