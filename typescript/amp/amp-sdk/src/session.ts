@@ -127,7 +127,11 @@ export class AmpSession {
         if (msg.is_error) {
           if (msg.error?.includes('require paid credits')) {
             console.error('\n❌ Amp execute mode requires paid credits. Please add credits at https://ampcode.com/pay')
-            process.exit(1)
+            // Stop the prompt loop through its error path, which deletes the sandbox; the
+            // PTY closing then is expected, so it is not reported as a stream failure
+            this.closed = true
+            this.failTurn(new Error('Amp execute mode requires paid credits'))
+            return
           }
           process.stdout.write(`\n❌ Error: ${msg.error}`)
         }
