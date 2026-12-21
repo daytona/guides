@@ -4,7 +4,7 @@
 
 This example runs an [OpenAI Codex](https://chatgpt.com/features/codex) agent inside a Daytona sandbox. You can interact with the agent via the CLI to run automations, build apps, and launch web apps or services using [Daytona preview URLs](https://www.daytona.com/docs/preview).
 
-> Note: Unchanged, this example passes your OpenAI API key into the sandbox environment, where any code executed within it can read it. We recommend [injecting the key as a Daytona Secret](#recommended-inject-the-key-as-a-daytona-secret) instead.
+> Note: By default, this example passes your OpenAI API key into the sandbox environment, where any code executed within it can read it. We recommend [injecting the key as a Daytona Secret](#recommended-inject-the-key-as-a-daytona-secret) instead.
 
 ## Features
 
@@ -27,11 +27,11 @@ Create a `.env` file in the project directory with these variables.
 
 ## Recommended: inject the key as a Daytona Secret
 
-Unchanged, this example passes the OpenAI key into the sandbox as a plain environment variable, so anything running inside the sandbox - including the agent itself - can read the raw key with `env`. We recommend a [Daytona Secret](https://www.daytona.com/docs/secrets) instead: it keeps the raw value out of the sandbox entirely. The environment variable holds only an opaque placeholder (`dtns_...`), and Daytona's outbound proxy substitutes the real value into outgoing HTTPS requests - and only for requests to the hosts the Secret allows. An agent that dumps the environment or exfiltrates it never sees a usable key.
+By default, this example passes the OpenAI key into the sandbox as a plain environment variable, so anything running inside the sandbox - including the agent itself - can read the raw key with `env`. We recommend a [Daytona Secret](https://www.daytona.com/docs/secrets) instead: it keeps the raw value out of the sandbox entirely. The environment variable holds only an opaque placeholder (`dtns_...`), and Daytona's outbound proxy substitutes the real value into outgoing HTTPS requests - and only for requests to the hosts the Secret allows. An agent that dumps the environment or exfiltrates it never sees a usable key.
 
 The Secret-based flow uses `daytona.v2` from the `@daytona/sdk` version this guide pins and a one-time Secret setup. Secrets are project-scoped. Your Daytona API key needs the `write:secrets` permission to create the Secret, and `write:sandboxes` plus `read:secrets` to attach it to a sandbox; older API keys may lack the secret permissions (the calls fail with 403), so create a new key in the [Daytona Dashboard](https://app.daytona.com/dashboard/keys) if needed.
 
-1. Create the Secret once for your project - in the [Daytona Dashboard](https://app.daytona.com/dashboard/secrets) (name `openai-api-key`, allowed domain `api.openai.com`) or with a one-off script (save as `create-secret.ts` next to this guide's `.env` and run `npx tsx create-secret.ts`):
+1. Create the Secret once for your project - in the [Daytona Dashboard](https://app.daytona.com/dashboard/secrets) (name `openai-api-key`, allowed domain `api.openai.com`) or with a one-off script: after `npm install` and a `.env` with both keys (see [Environment Variables](#environment-variables) and [Setup and Run](#setup-and-run)), save the script as `create-secret.ts` next to `.env` and run `npx tsx create-secret.ts`:
 
    ```typescript
    import { Daytona } from '@daytona/sdk'
