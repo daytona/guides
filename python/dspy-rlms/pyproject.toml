@@ -3,10 +3,10 @@ name = "dspy-rlms"
 version = "0.1.0"
 description = "DSPy Recursive Language Models with Daytona sandboxed code execution"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.10,<3.15"
 dependencies = [
-    "dspy>=2.6.0",
-    "daytona[v0-sdk]==2.1.0",
+    "dspy==3.2.1",
+    "daytona==2.15.0",
     "python-dotenv>=1.0.0",
 ]
 
