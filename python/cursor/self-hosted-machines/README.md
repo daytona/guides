@@ -51,7 +51,7 @@ Install this package from a clean clone of the guides repository:
 ```bash
 git clone https://github.com/daytona/guides.git
 cd guides/python/cursor/self-hosted-machines
-python3 -m venv .venv
+python3.12 -m venv .venv
 . .venv/bin/activate
 python3 -m pip install --editable .
 command -v spawn-cursor-self-hosted-worker
@@ -114,7 +114,7 @@ The command prints JSON:
 
 Copy the exact `image_name` into `IMAGE_NAME` in `.env`. The name above is only an example. If an image with that name was already built from the same inputs, Daytona returns it and the builder prints `"reused": true`.
 
-Use `--name` only when you need a stable explicit name. The default name changes when any pinned recipe input changes. A name that another recipe already uses is a collision (exit code 4).
+Use `--name` only when you need a stable explicit name. The default name changes when any pinned recipe input changes. The builder also reads `IMAGE_NAME` from `.env` as an explicit name, so clear it before rebuilding after a recipe change, then copy the new name back. A name that another recipe already uses is a collision (exit code 4).
 
 The image runs as the `daytona` user, as its Dockerfile sets. The spawn command gives each sandbox 1 core (2 vCPUs), 8 GiB memory, and 10 GiB disk when it creates it; edit `SANDBOX_RESOURCES` in `cursor_self_hosted/spawn.py` to change that.
 
@@ -153,7 +153,7 @@ The minted GitHub token does not authenticate an SSH remote.
 7. The monitor deletes the sandbox after the worker exits.
 8. If startup fails, the spawn command releases the claim, deletes the sandbox, and reports a redacted error.
 
-If the monitor fails, the sandbox's [lifecycle policy](https://www.daytona.com/docs/lifecycle) provides a fallback: the monitor's checks count as activity, so without them the sandbox is deleted once it has been idle for `CURSOR_WORKER_IDLE_RELEASE_TIMEOUT` seconds (at least 60), and 24 hours after it started at the latest, the longest lifetime a sandbox can have. The create uses the claimed request ID as its idempotency key, so a retried spawn for the same request gets the same sandbox back instead of a second one.
+If the monitor fails, the sandbox's [lifecycle policy](https://www.daytona.com/docs/lifecycle) provides a fallback: the monitor's checks count as activity, so without them the sandbox is deleted once it has been idle for `CURSOR_WORKER_IDLE_RELEASE_TIMEOUT` seconds (at least 60), and 24 hours after it started at the latest, the longest lifetime a sandbox can have. 
 
 ## Code map
 
@@ -210,12 +210,13 @@ The default `machine` mode needs a personal Cursor user key. It uses Cursor My M
 
 ```bash
 set -a; . ./.env; set +a
+export CURSOR_API_KEY=replace-with-your-personal-cursor-api-key
 .venv/bin/python tests/live_e2e.py --image "$IMAGE_NAME"
 ```
 
 Personal My Machines proves real Cursor execution in the selected image. It does not prove the Enterprise pool claim path.
 
-Use an Enterprise service-account key to test the complete controller and claim path. Pass a repository that the team's Cursor GitHub App can access:
+Use an Enterprise service-account key (reload `.env` to restore its `CURSOR_API_KEY`) to test the complete controller and claim path. Pass a repository that the team's Cursor GitHub App can access:
 
 ```bash
 .venv/bin/python tests/live_e2e.py \

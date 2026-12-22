@@ -114,11 +114,11 @@ class FakeDaytona:
     def __init__(
         self,
         create_error: Exception | None = None,
-        get_outcomes: list[FakeSandbox | Exception] | None = None,
+        get_outcomes: list[FakeSandbox | tuple[FakeSandbox, ...] | Exception] | None = None,
     ) -> None:
         self.sandboxes: dict[str, FakeSandbox] = {}
         self.create_error = create_error
-        self.get_outcomes: list[FakeSandbox | Exception] | None = (
+        self.get_outcomes: list[FakeSandbox | tuple[FakeSandbox, ...] | Exception] | None = (
             list(get_outcomes) if get_outcomes is not None else None
         )
         self.get_calls: list[str] = []
@@ -142,8 +142,9 @@ class FakeDaytona:
                 status = getattr(outcome, "status_code", type(outcome).__name__)
                 self.lifecycle_events.append(f"get-error:{status}")
                 raise outcome
-            self.lifecycle_events.append(f"get:{outcome.id}")
-            return (outcome,)
+            matches = outcome if isinstance(outcome, tuple) else (outcome,)
+            self.lifecycle_events.append("get:" + ",".join(item.id for item in matches))
+            return matches
 
         sandbox = self.sandboxes.get(name)
         if sandbox is None:
@@ -318,6 +319,27 @@ class SpawnWorkerTests(unittest.TestCase):
             [(self.config, "sandbox-123", "4242")],
         )
 
+    def test_every_sandbox_with_the_worker_name_is_deleted_before_create(self) -> None:
+        daytona = FakeDaytona()
+        first = FakeSandbox(sandbox_id="sandbox-old-1", lifecycle_events=daytona.lifecycle_events)
+        second = FakeSandbox(sandbox_id="sandbox-old-2", lifecycle_events=daytona.lifecycle_events)
+        daytona.get_outcomes = [(first, second), NotFoundError("cursor-worker-01")]
+
+        self.spawn(daytona)
+
+        self.assertEqual(first.delete_calls, 1)
+        self.assertEqual(second.delete_calls, 1)
+        self.assertEqual(
+            daytona.lifecycle_events,
+            [
+                "get:sandbox-old-1,sandbox-old-2",
+                "delete:sandbox-old-1",
+                "delete:sandbox-old-2",
+                "get-error:404",
+                "create:cursor-worker-01",
+            ],
+        )
+
     def test_create_waits_until_replacement_get_returns_not_found(self) -> None:
         daytona = FakeDaytona()
         old_sandbox = FakeSandbox(
@@ -399,11 +421,8 @@ class SpawnWorkerTests(unittest.TestCase):
                 "on_idle_timeout": "delete",
             },
         )
-        self.assertLessEqual(spawn_module.SANDBOX_LIFETIME_SECONDS, 86400)
-        self.assertEqual(
-            parameter(params, "idempotency_key"),
-            "cursor-self-hosted-request-01",
-        )
+        self.assertEqual(spawn_module.SANDBOX_LIFETIME_SECONDS, 86400)
+        self.assertNotIn("idempotency_key", params)
         self.assertIs(parameter(params, "resources"), spawn_module.SANDBOX_RESOURCES)
         self.assertEqual(timeout, 120)
 

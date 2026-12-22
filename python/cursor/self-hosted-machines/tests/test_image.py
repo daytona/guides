@@ -23,9 +23,22 @@ from cursor_self_hosted.build_image import (
 class ImageNameTests(unittest.TestCase):
     def test_name_is_derived_from_the_dockerfile_and_checkout_hook(self) -> None:
         name = image_name_for()
+        changed_dockerfile = image_name_for(
+            inputs=(
+                SimpleNamespace(name="Dockerfile", read_bytes=lambda: b"changed"),
+                SimpleNamespace(name="checkout_repo.sh", read_bytes=image_module.CHECKOUT_HOOK.read_bytes),
+            )
+        )
+        changed_hook = image_name_for(
+            inputs=(
+                SimpleNamespace(name="Dockerfile", read_bytes=image_module.DOCKERFILE.read_bytes),
+                SimpleNamespace(name="checkout_repo.sh", read_bytes=lambda: b"changed"),
+            )
+        )
 
         self.assertRegex(name, r"^cursor-self-hosted-linux-[0-9a-f]{8}$")
         self.assertEqual(name, image_name_for())
+        self.assertEqual(len({name, changed_dockerfile, changed_hook}), 3)
         self.assertEqual([item.name for item in IMAGE_INPUTS], ["Dockerfile", "checkout_repo.sh"])
 
     def test_explicit_name_wins(self) -> None:
@@ -88,6 +101,10 @@ class BuildImageTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertEqual(sorted(seen), ["Dockerfile", "checkout_repo.sh"])
         self.assertEqual(seen["Dockerfile"], image_module.DOCKERFILE.read_bytes())
+        self.assertEqual(seen["checkout_repo.sh"], image_module.CHECKOUT_HOOK.read_bytes())
+        images.follow_build_logs.assert_called_once_with(
+            "img_1", on_logs=image_module._stream_build_log, timeout=1800
+        )
         images.get.assert_called_once_with("img_1", wait="ready", timeout=1800)
         self.assertEqual(json.loads(stdout)["reused"], False)
 

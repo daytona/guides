@@ -80,7 +80,7 @@ def build_image(daytona: Any, name: str, *, build_timeout: int) -> tuple[Any, bo
 
     if image.status == "ready":
         return image, True
-    daytona.v2.images.follow_build_logs(image.id, on_logs=_stream_build_log)
+    daytona.v2.images.follow_build_logs(image.id, on_logs=_stream_build_log, timeout=build_timeout)
     image = daytona.v2.images.get(image.id, wait="ready", timeout=build_timeout)
     if image.status != "ready":
         raise RuntimeError(f"image build ended with status {image.status}: {image.error or 'see the build logs'}")

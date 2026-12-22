@@ -194,9 +194,6 @@ def spawn_worker(
                 ),
                 "on_idle_timeout": "delete",
             },
-            # One key per claimed request: a retried spawn for the same request
-            # gets the same sandbox back instead of a second one.
-            idempotency_key=f"cursor-self-hosted-{config.cursor_request_id}",
             wait_seconds=config.sandbox_create_timeout_seconds,
         )
         sandbox_to_cleanup = sandbox

@@ -243,6 +243,11 @@ def is_not_found(error: BaseException) -> bool:
     return 404 in _error_status_codes(error)
 
 
+def is_sandbox_unreachable(error: BaseException) -> bool:
+    """The Daytona toolbox proxy can answer 502-504 while a new sandbox boots."""
+    return bool({502, 503, 504} & _error_status_codes(error))
+
+
 def decode_text(content: object) -> str:
     if isinstance(content, bytes):
         if content[:2] in (b"\xff\xfe", b"\xfe\xff"):
@@ -267,11 +272,13 @@ def find_sandbox(daytona: Daytona, route_name: str) -> Any | None:
     return sandboxes[0]
 
 
-def read_marker(sandbox: Any) -> str | None:
+def read_marker(sandbox: Any, *, sandbox_may_be_booting: bool = False) -> str | None:
     try:
         return decode_text(sandbox.fs.read_bytes(LINUX_MARKER_PATH)).strip()
     except Exception as error:
         if is_not_found(error) or isinstance(error, FileNotFoundError):
+            return None
+        if sandbox_may_be_booting and is_sandbox_unreachable(error):
             return None
         raise
 
@@ -738,7 +745,7 @@ def main(argv: list[str] | None = None) -> int:
                 run_payload = run
                 sandbox = sandbox or find_sandbox(daytona, route_name)
                 if sandbox is not None:
-                    marker_value = read_marker(sandbox)
+                    marker_value = read_marker(sandbox, sandbox_may_be_booting=True)
                 status = str(run.get("status", ""))
                 if status in TERMINAL_RUN_STATES:
                     if status != "FINISHED":
