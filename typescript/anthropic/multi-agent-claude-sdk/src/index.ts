@@ -39,7 +39,7 @@ class ProjectManagerAgent {
     let continueLoop = true
     while (continueLoop) {
       const response = await this.anthropic.messages.create({
-        model: 'claude-sonnet-4-20250514',
+        model: 'claude-sonnet-5-5',
         max_tokens: 4096,
         system: `You are a Project Manager Agent. Your role is to:
 1. Understand user requirements and break them down into clear tasks
