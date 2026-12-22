@@ -1,0 +1,21 @@
+python/cursor/self-hosted-machines/cursor_self_hosted/spawn.py
+  s_e555fee60a07e0::t_bc518de5579fa5 134-135
+python/cursor/self-hosted-machines/tests/test_spawn.py
+  s_e555fee60a07e0::t_95cbc9a5091cf5 225-226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f93b666e3867c157f5fc25ebe68ecc30db4b55c7",
+  "prompts": {},
+  "sessions": {
+    "s_e555fee60a07e0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d62038abcffekRj60YT2S6x6Mq",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
