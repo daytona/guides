@@ -1,0 +1,27 @@
+python/cognition/devin-outposts/README.md
+  s_e555fee60a07e0::t_2745cbe67deb49 187,219
+python/cognition/devin-outposts/devin_outposts/build_linux_image.py
+  s_e555fee60a07e0::t_f48d44dd260230 78
+python/cognition/devin-outposts/devin_outposts/orchestrator.py
+  s_e555fee60a07e0::t_ecf37be3dd8277 62,261-271,504-505,509
+python/cognition/devin-outposts/tests/test_builder_review.py
+  s_e555fee60a07e0::t_a8cec995fa7c13 63-67
+python/cognition/devin-outposts/tests/test_orchestrator.py
+  s_e555fee60a07e0::t_4fd13efb4846df 269-289
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0c0ece044dd68cd5611ebe21f47d189182037b6d",
+  "prompts": {},
+  "sessions": {
+    "s_e555fee60a07e0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d62038abcffekRj60YT2S6x6Mq",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
