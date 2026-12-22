@@ -27,7 +27,8 @@ SGLANG_IMAGE = "lmsysorg/sglang:v0.5.12.post1-cu130"
 PORT = 8000
 SESSION = "sglang"  # name of the background session the server runs in
 BOOT_TIMEOUT = 900  # max seconds to wait for the server to come up
-# Name of a Daytona Secret holding a Hugging Face token; only needed for gated models
+# Name of a Daytona Secret holding a Hugging Face token: needed for gated or private models,
+# and lifts Hugging Face's anonymous download limits for public ones
 HF_TOKEN_SECRET = os.environ.get("HF_TOKEN_SECRET")
 
 if os.environ.get("HF_TOKEN") and not HF_TOKEN_SECRET:

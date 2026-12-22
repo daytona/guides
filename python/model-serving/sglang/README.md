@@ -29,7 +29,7 @@ This guide demonstrates how to serve [gpt-oss-20b](https://huggingface.co/openai
 ## Environment Variables
 
 - `DAYTONA_API_KEY`: Required for Daytona sandbox access. Get it from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
-- `HF_TOKEN_SECRET`: Optional, name of a Daytona Secret that holds your Hugging Face token. gpt-oss is not gated, so this only matters for gated models you swap in (Hugging Face recommends a token for faster, less throttled downloads in general). See [Hugging Face token as a Daytona Secret](#hugging-face-token-as-a-daytona-secret)
+- `HF_TOKEN_SECRET`: Optional, name of a Daytona Secret that holds your Hugging Face token. gpt-oss is public, so this matters for gated or private models you swap in (Hugging Face also recommends a token for faster, less throttled downloads in general). See [Hugging Face token as a Daytona Secret](#hugging-face-token-as-a-daytona-secret)
 
 ## Getting Started
 
@@ -116,7 +116,7 @@ The sandbox ID is printed by `serve_sglang.py`.
 
 ## Hugging Face token as a Daytona Secret
 
-gpt-oss is not gated, so you can skip this section. For a gated model you swap in, the script attaches your Hugging Face token as a [Daytona Secret](https://www.daytona.io/docs/en/secrets/) instead of passing the raw token into the sandbox. The sandbox's `HF_TOKEN` holds only an opaque placeholder (`dtn_secret_<id>`), and Daytona's outbound proxy substitutes the real token into HTTPS request headers sent to the hosts the Secret allows. Code that dumps the environment or exfiltrates it never sees a usable token.
+gpt-oss is public, so this section is optional. For a gated or private model you swap in, or to avoid Hugging Face's anonymous download limits, the script attaches your Hugging Face token as a [Daytona Secret](https://www.daytona.io/docs/en/secrets/) instead of passing the raw token into the sandbox. The sandbox's `HF_TOKEN` holds only an opaque placeholder (`dtn_secret_<id>`), and Daytona's outbound proxy substitutes the real token into HTTPS request headers sent to the hosts the Secret allows. Code that dumps the environment or exfiltrates it never sees a usable token.
 
 1. In the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets), create a Secret with your Hugging Face read token as its value and `huggingface.co` as its only allowed host. Any name works, for example `hf-token`.
 2. Set its name in `.env`:
@@ -127,7 +127,7 @@ gpt-oss is not gated, so you can skip this section. For a gated model you swap i
 
 `serve_sglang.py` then creates the sandbox with `secrets={"HF_TOKEN": HF_TOKEN_SECRET}`, which maps the `HF_TOKEN` variable inside the sandbox to your Secret. Don't put the raw `HF_TOKEN` in `.env`; the script doesn't forward it.
 
-Inside the sandbox, `env` shows `HF_TOKEN=dtn_secret_...`, yet Hugging Face downloads still authenticate: `huggingface_hub` sends the token as an HTTPS `Authorization` header to `huggingface.co`, where the proxy swaps in the real value. The allowlist stays that small on purpose: `huggingface.co` only serves the authenticated resolve/metadata requests and then redirects the actual file downloads to CDN hosts, with a short-lived signature embedded in the redirect URL itself. The client drops the `Authorization` header on that cross-host redirect, so neither the token nor the placeholder ever travels to the CDNs - no CDN hosts need to be allowlisted, and downloads work unchanged. Substitution happens only in HTTPS request headers toward allowed hosts - requests to any other host carry the harmless placeholder. See the [Secrets documentation](https://www.daytona.io/docs/en/secrets/) for the full substitution scope.
+Inside the sandbox, `env` shows `HF_TOKEN=dtn_secret_...`, yet Hugging Face downloads still authenticate: `huggingface_hub` sends the token as an HTTPS `Authorization` header to `huggingface.co`, where the proxy swaps in the real value. The allowlist stays that small on purpose: `huggingface.co` only serves the authenticated resolve/metadata requests and then redirects the actual file downloads to CDN hosts, with a short-lived signature embedded in the redirect URL itself. The client drops the `Authorization` header on that cross-host redirect, so neither the token nor the placeholder ever travels to the CDNs - no CDN hosts need to be allowlisted, and downloads work unchanged. Substitution happens only in HTTPS request headers toward allowed hosts - a request to any other host never receives the real token, and the proxy may reject it. See the [Secrets documentation](https://www.daytona.io/docs/en/secrets/) for the full substitution scope.
 
 Creating a Secret needs the `manage:secrets` permission (the dashboard, or an API key that has it). The `DAYTONA_API_KEY` the script runs with only needs `write:sandboxes` to attach an existing Secret.
 
