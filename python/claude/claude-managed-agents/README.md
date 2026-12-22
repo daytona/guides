@@ -68,7 +68,7 @@ Pick polling when you don't want to expose an inbound endpoint or manage a webho
 
 Both modes share the same sandbox lifecycle: ensure a labeled Daytona sandbox is running for each active session, start the in-sandbox runner, and let a janitor thread sweep idle and crashed sandboxes every minute.
 
-Session sandboxes are persistent: stopping one keeps its disk, so the next run of the session starts the same sandbox with its files. The janitor stops a sandbox once its session is idle, stops it and marks it terminal once the session has ended, and deletes stopped sandboxes `MAX_IDLE_DAYS` after they were stopped. The sandboxes have no idle timeout (they opt out of any project idle default). As a safety net, each sandbox's [lifecycle policy](https://www.daytona.com/docs/lifecycle) stops it 24 hours after each start (the longest a lifecycle timeout can be), even if the orchestrator is down; the next run of the session starts it again.
+Session sandboxes are persistent: stopping one keeps its disk, so the next run of the session starts the same sandbox with its files. The janitor stops a sandbox once its session is idle, stops it and marks it terminal once the session has ended, and deletes stopped sandboxes `MAX_IDLE_DAYS` after they were stopped. Sandboxes the orchestrator creates have no idle timeout (they opt out of any project idle default); a prepared sandbox keeps the lifecycle policy it was created with. As a safety net, each sandbox's [lifecycle policy](https://www.daytona.com/docs/lifecycle) stops it 24 hours after each start (the longest a lifecycle timeout can be), even if the orchestrator is down; the next run of the session starts it again.
 
 ### Polling mode
 
