@@ -1,0 +1,41 @@
+python/model-serving/vllm/serve_vllm.py
+  s_f86ffc3bfd0078::t_cb0204de6cf854 51-52
+  s_f86ffc3bfd0078::t_9e13f4d2d56b01 30-38
+python/model-serving/sglang/serve_sglang.py
+  s_f86ffc3bfd0078::t_9c96e64e14b546 53-54
+  s_f86ffc3bfd0078::t_61a830d2a3df90 32-40
+python/model-serving/vllm/README.md
+  s_f86ffc3bfd0078::t_cc570611017610 29
+  s_f86ffc3bfd0078::t_bb4b4243120dbf 109,111,113-114,116-117,120,124
+  s_0e1d936182351e::t_9d94f58393017c 125
+python/model-serving/sglang/.env.example
+  s_f86ffc3bfd0078::t_4e2bed3302de98 2-3
+python/model-serving/sglang/README.md
+  s_f86ffc3bfd0078::t_ff22d5da357a36 32,117,119,121-122,124-125,128,132-133
+python/model-serving/vllm/.env.example
+  s_f86ffc3bfd0078::t_7813a89713a43c 2-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1bf9ebe1b84b13bf6085f8d5638ab5c908fbdc59",
+  "prompts": {},
+  "sessions": {
+    "s_0e1d936182351e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d62cc5645ffeaoHlOL8jUmpEtF",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    },
+    "s_f86ffc3bfd0078": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d6259bc14ffecBpC8DmRY6hnUW",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
