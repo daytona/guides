@@ -1,0 +1,23 @@
+python/langchain/data-analysis/.env.example
+  s_f13b1b92fb45aa::t_cb486e4f55a41c 1,4,6
+python/langchain/data-analysis/data_analysis.py
+  s_f13b1b92fb45aa::t_d3d274fe54e671 16,22,24,27-28,30-31,33,38-47,66-83
+python/langchain/data-analysis/README.md
+  s_f13b1b92fb45aa::t_e7dd829a096429 5,11,13-14,16,20,29-30,38-39,44,53,60,77-78,92,96-98,104-110,116,119-176,179-212,215,227,235,243,253,262-263
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d2af23bb6e37fcbfc42933cd00dcbb49c65e6ea0",
+  "prompts": {},
+  "sessions": {
+    "s_f13b1b92fb45aa": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d62cc970fffekebqf3r0wqCk6u",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
