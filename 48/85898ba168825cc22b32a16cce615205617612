@@ -1,0 +1,21 @@
+python/recursive-language-models/.gitignore
+  s_96014439901506::t_9b5a42aca20665 5-7
+python/recursive-language-models/output_logging/console.py
+  s_96014439901506::t_061cc480fd6a21 37,44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4885898ba168825cc22b32a16cce615205617612",
+  "prompts": {},
+  "sessions": {
+    "s_96014439901506": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d62039f10ffe5XKxXbDbvKlv0O",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
