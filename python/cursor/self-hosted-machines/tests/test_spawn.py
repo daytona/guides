@@ -222,7 +222,8 @@ class ReleaseClaimTests(unittest.TestCase):
             base64.b64decode(encoded_credentials).decode("utf-8"),
             f"{service_key}:",
         )
-        self.assertEqual(request.data, b"")
+        self.assertIsNone(request.data)
+        self.assertIsNone(request.get_header("Content-type"))
         self.assertEqual(timeout, 30)
 
 

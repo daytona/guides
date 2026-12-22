@@ -131,7 +131,8 @@ def release_claim(config: Config, request_id: str) -> None:
     ).decode("ascii")
     request = urllib.request.Request(
         url,
-        data=b"",
+        # No body: urllib would label an empty body as a form (HTTP 415).
+        data=None,
         method="POST",
         headers={"Authorization": f"Basic {credentials}"},
     )
