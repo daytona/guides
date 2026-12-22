@@ -20,6 +20,7 @@ from daytona.v2 import ImageBuilder
 dotenv.load_dotenv(override=True)
 
 DOCKERFILE = host_lib.DEFAULT_DOCKERFILE
+BUILD_TIMEOUT_SECONDS = 3600
 
 
 def main() -> int:
@@ -36,8 +37,10 @@ def main() -> int:
         return 0
 
     print(f"building image {name} from {DOCKERFILE} (this is slow)...")
-    daytona.v2.images.follow_build_logs(image.id, on_logs=lambda chunk: print(chunk, end="", flush=True))
-    image = daytona.v2.images.get(image.id, wait="ready", timeout=3600)
+    daytona.v2.images.follow_build_logs(
+        image.id, on_logs=lambda chunk: print(chunk, end="", flush=True), timeout=BUILD_TIMEOUT_SECONDS
+    )
+    image = daytona.v2.images.get(image.id, wait="ready", timeout=BUILD_TIMEOUT_SECONDS)
     if image.status != "ready":
         print(f"\n!! image {name} is {image.status}: {image.error or 'see the build logs above'}", file=sys.stderr)
         return 1

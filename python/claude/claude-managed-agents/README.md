@@ -35,6 +35,7 @@ env = anthropic.Anthropic().beta.environments.create(
     name="my-daytona-env",
     config={"type": "self_hosted"},
 )
+print(f"ENVIRONMENT_ID={env.id}")  # add this line to .env
 ```
 
 ## Build the default image
@@ -47,7 +48,7 @@ Builds a Daytona [image](https://www.daytona.com/docs/images) from `Dockerfile.d
 
 Session sandboxes run as `root` with 1 core (2 vCPUs), 8 GiB memory, and 10 GiB disk — edit `RESOURCES` in `host_lib.py` if you need different resources. The sizes apply when a sandbox is created, so the image does not need a rebuild.
 
-To use your own image, edit `Dockerfile.default` and rerun the script, or build any Daytona image you like (for example with `daytona.v2.images.build(ImageBuilder.from_dockerfile(...), name=...)`) and pass its name as `daytona.image_name` on `session.metadata`. Custom images must include the runtime prerequisites the in-sandbox worker needs; see `Dockerfile.minimal` for the smallest viable example.
+To use your own image, edit `Dockerfile.default` and rerun the script, or build any Daytona image you like (for example with `daytona.v2.images.build(ImageBuilder.from_dockerfile(...), name=...)`) and pass its name as `daytona.image_name` on `session.metadata`. Custom images must include the runtime prerequisites the in-sandbox worker needs, including a writable `/root` (the runner is installed there, so run the image as `root`); see `Dockerfile.minimal` for the smallest viable example.
 
 ## Create an agent
 
@@ -67,7 +68,7 @@ Pick polling when you don't want to expose an inbound endpoint or manage a webho
 
 Both modes share the same sandbox lifecycle: ensure a labeled Daytona sandbox is running for each active session, start the in-sandbox runner, and let a janitor thread sweep idle and crashed sandboxes every minute.
 
-Session sandboxes are persistent: stopping one keeps its disk, so the next run of the session starts the same sandbox with its files. The janitor stops a sandbox once its session is idle, stops it and marks it terminal once the session has ended, and deletes stopped sandboxes `MAX_IDLE_DAYS` after they were stopped. As a safety net, each sandbox's [lifecycle policy](https://www.daytona.com/docs/lifecycle) also stops it 24 hours after each start (the longest a lifecycle timeout can be), even if the orchestrator is down; the next run of the session starts it again.
+Session sandboxes are persistent: stopping one keeps its disk, so the next run of the session starts the same sandbox with its files. The janitor stops a sandbox once its session is idle, stops it and marks it terminal once the session has ended, and deletes stopped sandboxes `MAX_IDLE_DAYS` after they were stopped. The sandboxes have no idle timeout (they opt out of any project idle default). As a safety net, each sandbox's [lifecycle policy](https://www.daytona.com/docs/lifecycle) stops it 24 hours after each start (the longest a lifecycle timeout can be), even if the orchestrator is down; the next run of the session starts it again.
 
 ### Polling mode
 

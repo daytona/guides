@@ -29,7 +29,7 @@ from daytona import (
     DaytonaInternalServerError,
     DaytonaServiceUnavailableError,
 )
-from daytona.v2 import Resources
+from daytona.v2 import DISABLED, Resources
 from daytona.v2.errors import SandboxCreateRequestTimeoutError, SandboxTerminalStateError
 
 REPO = pathlib.Path(__file__).resolve().parent
@@ -159,7 +159,13 @@ def get_or_create_sandbox(
             },
             resources=RESOURCES,
             persistent=True,
-            lifecycle_policy={"timeout_seconds": SANDBOX_RUN_SECONDS, "on_timeout": "stop"},
+            # No idle timeout, not even a project default: the janitor decides when
+            # an idle session's sandbox stops.
+            lifecycle_policy={
+                "timeout_seconds": SANDBOX_RUN_SECONDS,
+                "on_timeout": "stop",
+                "idle_expiry_seconds": DISABLED,
+            },
             wait_seconds=180,
         )
     except DaytonaConflictError:
