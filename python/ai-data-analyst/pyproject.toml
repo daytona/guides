@@ -10,10 +10,11 @@ authors = [
     {name = "Daytona Team", email = "support@daytona.io"}
 ]
 readme = "README.md"
-requires-python = ">=3.10,<4.0"
+requires-python = ">=3.11,<4.0"
 dependencies = [
     "litellm>=1.0.0,<2.0.0",
-    "daytona[v0-sdk]==2.1.0",
+    "daytona==2.18.0",
+    "python-dotenv>=1.0.0",
 ]
 
 [tool.setuptools]

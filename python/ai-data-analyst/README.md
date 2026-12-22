@@ -2,9 +2,12 @@
 
 ## Overview
 
-This example demonstrates how to build a data analysis tool using [LiteLLM](https://litellm.ai/) and [Daytona](https://daytona.io) sandboxes. The script executes Python code in an isolated environment to analyze cafe sales data, enabling automated data analysis workflows with natural language prompts.
+This example demonstrates how to build a data analysis tool using [LiteLLM](https://litellm.ai/) and [Daytona](https://www.daytona.com) sandboxes. The script executes Python code in an isolated environment to analyze cafe sales data, enabling automated data analysis workflows with natural language prompts.
 
 In this example, the agent analyzes a cafe sales dataset to find the three highest revenue products for January and visualizes the results in a bar chart.
+
+> [!NOTE]
+> This example uses the Daytona v2 API (`daytona.v2`). The previous version, built on the v0 API, is available [here](https://github.com/daytona/guides/tree/f8e258c25bb30a223f9e431663bdb45c522804dd/python/ai-data-analyst).
 
 ## Features
 
@@ -16,7 +19,7 @@ In this example, the agent analyzes a cafe sales dataset to find the three highe
 
 ## Requirements
 
-- **Python:** Version 3.10 or higher is required
+- **Python:** Version 3.11 or higher is required
 
 > [!TIP]
 > It's recommended to use a virtual environment (`venv` or `poetry`) to isolate project dependencies.
@@ -27,7 +30,7 @@ To run this example, you need to set the following environment variables:
 
 ### Required
 
-- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
+- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.com/dashboard/keys)
 
 ### LLM Provider API Keys (choose one based on your provider)
 
@@ -39,7 +42,9 @@ To run this example, you need to set the following environment variables:
 - `OPENROUTER_API_KEY`: Required if using OpenRouter models
 - See [Providers](https://docs.litellm.ai/docs/providers) for a complete list of providers and required API keys.
 
-Create a `.env` file in the project directory with the appropriate variables for your chosen provider.
+Copy `.env.example` to `.env` in the project directory and fill in the variables for your chosen provider.
+
+The LLM calls run on your machine, so the provider key stays there: the sandbox only receives the dataset and the generated code.
 
 ## Getting Started
 
@@ -48,7 +53,7 @@ Create a `.env` file in the project directory with the appropriate variables for
 1. Create and activate a virtual environment:
 
    ```bash
-   python3.10 -m venv venv  
+   python3.11 -m venv venv
    source venv/bin/activate  # On Windows: venv\Scripts\activate
    ```
 
@@ -66,11 +71,13 @@ Create a `.env` file in the project directory with the appropriate variables for
 
 ## How It Works
 
-1. An LLM call generates Python code based on the data format and prompt
-2. A new Daytona sandbox is created, containing the data file
-3. The Python code is executed in the sandbox
-4. Any generated charts are saved as PNG files
-5. A second LLM call summarizes the code execution results
+1. A new Daytona sandbox is created from a Python 3.12 image with `ipykernel`, `pandas`, `numpy`, and `matplotlib`, defined in code with `ImageBuilder`. The first run builds the image (under a minute); later runs reuse it. A `lifecycle_policy` deletes the sandbox after one hour even if the script never reaches its cleanup
+2. The data file is uploaded to the home directory of the sandbox user (`/root`)
+3. An LLM call generates Python code based on the data format and prompt
+4. The Python code is executed in the sandbox with `sandbox.run_code()`
+5. The charts the code displays are returned as PNG images and saved as `chart-<n>.png` files
+6. A second LLM call summarizes the code execution results (the output, or the error if the code failed)
+7. The sandbox is deleted
 
 ## Configuration
 
@@ -133,4 +140,4 @@ See the main project LICENSE file for details.
 
 - [LiteLLM Documentation](https://docs.litellm.ai/docs/)
 - [LiteLLM Providers](https://docs.litellm.ai/docs/providers)
-- [Daytona Documentation](https://www.daytona.io/docs)
+- [Daytona Documentation](https://www.daytona.com/docs)
