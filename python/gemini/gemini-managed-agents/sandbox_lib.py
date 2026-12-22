@@ -19,6 +19,7 @@ from daytona import (
     DaytonaConnectionError,
     DaytonaError,
     DaytonaInternalServerError,
+    DaytonaNotFoundError,
     DaytonaServiceUnavailableError,
 )
 from daytona.v2 import ProcessHandle, Resources, Sandbox
@@ -64,23 +65,26 @@ def _is_transient(error: DaytonaError) -> bool:
     return False
 
 
-def create_sandbox(daytona: Daytona, image: str, **options: Any) -> Sandbox:
-    """Create a sandbox from `image`, retrying transient failures.
+def create_sandbox(daytona: Daytona, image: str, *, wait_seconds: int, **options: Any) -> Sandbox:
+    """Create a sandbox from `image` within `wait_seconds`, retrying transient failures.
 
     Every attempt sends the same idempotency key, so a retry returns the sandbox an earlier
-    attempt created instead of making a second one.
+    attempt created instead of making a second one. Retries share the `wait_seconds` budget,
+    so the whole call stays within it (plus request round trips).
     """
     options = {"idempotency_key": f"gemini-managed-agents-{uuid.uuid4()}", **options}
+    deadline = time.monotonic() + wait_seconds
     delays = iter(CREATE_RETRY_DELAYS)
     while True:
+        remaining = int(deadline - time.monotonic())
         try:
-            return daytona.v2.create(image, resources=RESOURCES, **options)
+            return daytona.v2.create(image, resources=RESOURCES, wait_seconds=max(1, remaining), **options)
         except SandboxTerminalStateError as error:
-            # That sandbox failed before it started and keeps the key until deleted:
-            # delete it and retry with a new key.
+            # That sandbox failed before it started and keeps the key until deleted: delete it
+            # and retry with a new key. If the delete fails, stop rather than leave it behind.
             try:
                 daytona.v2.delete(error.sandbox_id)
-            except DaytonaError:
+            except DaytonaNotFoundError:
                 pass
             options["idempotency_key"] = f"gemini-managed-agents-{uuid.uuid4()}"
             delay = next(delays, None)
@@ -90,6 +94,8 @@ def create_sandbox(daytona: Daytona, image: str, **options: Any) -> Sandbox:
             delay = next(delays, None) if _is_transient(error) else None
             if delay is None:
                 raise
+        if time.monotonic() + delay >= deadline:
+            raise TimeoutError(f"creating a sandbox did not succeed within {wait_seconds} seconds")
         time.sleep(delay)
 
 

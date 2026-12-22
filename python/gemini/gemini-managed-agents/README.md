@@ -62,7 +62,7 @@ curl -X POST "https://generativelanguage.googleapis.com/v1beta/environments" \
   -d '{"mode": "self_hosted"}'
 ```
 
-`--image NAME` stores `{"daytona": {"image": NAME}}` as the environment's `custom_config`. The Gemini API passes `custom_config` through to `provision_sandbox.py` unchanged, which then creates this environment's sandboxes from the Daytona image `NAME` instead of the default image:
+`--image NAME` stores `{"daytona": {"image": NAME}}` as the environment's `custom_config`, for the per-interaction mode: the Gemini API passes `custom_config` through to `provision_sandbox.py` unchanged, which then creates this environment's sandboxes from the Daytona image `NAME` instead of the default image. For `worker.py`, set `IMAGE_NAME` instead. Environments created with the earlier `--snapshot` option (`custom_config.daytona.snapshot`) use the default image; create them again with `--image` to keep a custom image:
 
 ```
 .venv/bin/python create_environment.py --image my-data-science-image

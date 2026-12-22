@@ -17,6 +17,8 @@ from daytona.v2 import ImageBuilder
 
 import sandbox_lib
 
+BUILD_TIMEOUT_SECONDS = 1800
+
 
 def main() -> int:
     sandbox_lib.load_env()
@@ -29,8 +31,10 @@ def main() -> int:
     )
     if image.status != "ready":
         print(f"building image {name} from {sandbox_lib.DOCKERFILE}...")
-        daytona.v2.images.follow_build_logs(image.id, on_logs=lambda chunk: print(chunk, end="", flush=True))
-        image = daytona.v2.images.get(image.id, wait="ready", timeout=1800)
+        daytona.v2.images.follow_build_logs(
+            image.id, on_logs=lambda chunk: print(chunk, end="", flush=True), timeout=BUILD_TIMEOUT_SECONDS
+        )
+        image = daytona.v2.images.get(image.id, wait="ready", timeout=BUILD_TIMEOUT_SECONDS)
         print()
     if image.status != "ready":
         print(f"!! image {name} is {image.status}: {image.error or 'see the build logs above'}", file=sys.stderr)

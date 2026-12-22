@@ -28,6 +28,8 @@ SANDBOX_LIFETIME_SECONDS = 86400
 # Reading the worker log below counts as sandbox activity. If this script dies, the sandbox is
 # deleted after 15 minutes without activity.
 SANDBOX_IDLE_SECONDS = 900
+# How long creating the sandbox may take, retries included.
+CREATE_WAIT_SECONDS = 180
 
 
 def follow(worker: ProcessHandle) -> int:
@@ -71,6 +73,7 @@ def main() -> int:
             "idle_expiry_seconds": SANDBOX_IDLE_SECONDS,
             "on_idle_timeout": "delete",
         },
+        wait_seconds=CREATE_WAIT_SECONDS,
     )
     print(f"sandbox {sandbox.id} is up; connecting a worker to environment {environment_id}", flush=True)
     exit_code = 0
