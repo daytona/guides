@@ -20,6 +20,7 @@ import type {
   Usage,
 } from '@openai/codex-sdk'
 import fs from 'fs/promises'
+import { homedir } from 'os'
 
 // Convert output from the agent to a printable string
 function toolCallToString(item: ThreadItem): string {
@@ -65,14 +66,16 @@ async function main(): Promise<void> {
   }
 
   // Initialize the Codex SDK
-  // Using an empty environment object prevents environment variables from being passed to the agent
-  const codex = new Codex({ apiKey, env: {} })
+  // Pass Codex only the sandbox's CA bundle, so no other environment variables reach the agent;
+  // Codex needs it to reach OpenAI through the proxy when the key is a Daytona Secret
+  const env: Record<string, string> = process.env.SSL_CERT_FILE ? { SSL_CERT_FILE: process.env.SSL_CERT_FILE } : {}
+  const codex = new Codex({ apiKey, env })
   const threadIdPath = '/tmp/codex-thread-id'
   const threadId = (await readFileIfExisting(threadIdPath))?.trim()
 
   // Configure Codex options
   const options: ThreadOptions = {
-    workingDirectory: '/home/daytona',
+    workingDirectory: homedir(),
     skipGitRepoCheck: true,
     sandboxMode: 'danger-full-access',
   }
