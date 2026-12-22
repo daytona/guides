@@ -75,6 +75,8 @@ async def connect_worker(
     a second one. Concurrent deliveries can still race the start and the
     launch; serialize those with the durable work queue noted above.
     """
+    # Read the key first, so a missing one fails before any sandbox is touched.
+    executor_api_key = os.environ["OPENAI_EXECUTOR_API_KEY"]
     name = sandbox_name(session_id)
     found = await daytona.v2.find_by_name(name)
     if found:
@@ -133,7 +135,7 @@ async def connect_worker(
         f"exec {command}",
         name=EXEC_SERVER,
         cwd=WORKSPACE,
-        env={"CODEX_API_KEY": os.environ["OPENAI_EXECUTOR_API_KEY"]},
+        env={"CODEX_API_KEY": executor_api_key},
         keep_logs="until_cleanup",
     )
     # An executor that exits right away (for example a key without the connect
