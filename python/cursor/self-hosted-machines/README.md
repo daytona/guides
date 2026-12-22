@@ -46,12 +46,12 @@ agent worker controller --help
 
 `agent --version` must report `2026.09.02-e3e9343`. `agent worker controller --help` must list `--spawn`.
 
-Install this package from a clean clone of the guides repository:
+Install this package from a clean clone of the guides repository. `python3 --version` must report 3.12 or newer; otherwise use a versioned interpreter such as `python3.12` to create the environment:
 
 ```bash
 git clone https://github.com/daytona/guides.git
 cd guides/python/cursor/self-hosted-machines
-python3.12 -m venv .venv
+python3 -m venv .venv
 . .venv/bin/activate
 python3 -m pip install --editable .
 command -v spawn-cursor-self-hosted-worker
@@ -153,7 +153,7 @@ The minted GitHub token does not authenticate an SSH remote.
 7. The monitor deletes the sandbox after the worker exits.
 8. If startup fails, the spawn command releases the claim, deletes the sandbox, and reports a redacted error.
 
-If the monitor fails, the sandbox's [lifecycle policy](https://www.daytona.com/docs/lifecycle) provides a fallback: the monitor's checks count as activity, so without them the sandbox is deleted once it has been idle for `CURSOR_WORKER_IDLE_RELEASE_TIMEOUT` seconds (at least 60), and 24 hours after it started at the latest, the longest lifetime a sandbox can have. 
+If the monitor fails, the sandbox's [lifecycle policy](https://www.daytona.com/docs/lifecycle) provides a fallback: the monitor's checks count as activity, so without them the sandbox is deleted once it has been idle for `CURSOR_WORKER_IDLE_RELEASE_TIMEOUT` seconds (at least 60), and 24 hours after it started at the latest, the longest lifetime a sandbox can have.
 
 ## Code map
 
