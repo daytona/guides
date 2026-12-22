@@ -5,7 +5,7 @@ import { v } from 'convex/values'
 import { components, internal } from './_generated/api'
 import { action, type ActionCtx } from './_generated/server'
 import type { Doc, Id } from './_generated/dataModel'
-import { APP_DIR, DEV_PORT, SCAFFOLD_FILES, SYSTEM_PROMPT } from './scaffold'
+import { APP_DIR, DEV_PORT, SANDBOX_LIFETIME_SECONDS, SCAFFOLD_FILES, SYSTEM_PROMPT } from './scaffold'
 
 const daytona = new Daytona(components.daytona)
 
@@ -71,9 +71,13 @@ export const build = action({
       const abort = new AbortController()
       const sandboxPromise = daytona
         .createSandbox(ctx, {
+          // The generated app needs Node.js, which Daytona's base image lacks
+          imageRef: 'node:22-bookworm',
           labels: { 'created-by': 'convex-ai-app-builder' },
+          // A throwaway sandbox: deleted after 15 idle minutes, and 2 hours after creation at the latest
+          persistent: false,
           autoStopInterval: 15,
-          autoDeleteInterval: 120,
+          lifetimeSeconds: SANDBOX_LIFETIME_SECONDS,
         })
         .catch((error) => {
           abort.abort()
@@ -132,10 +136,11 @@ export const build = action({
         throw new Error(`dev server failed to start: ${wait.result.slice(-500)}`)
       }
 
+      // A signed URL carries its own access token, so the iframe opens without a Daytona sign-in
       const preview = await daytona.getPreviewUrl(ctx, {
         sandboxId,
         port: DEV_PORT,
-        expiresInSeconds: 60 * 60 * 24,
+        expiresInSeconds: SANDBOX_LIFETIME_SECONDS,
       })
       await setStatus(ctx, appId, { previewUrl: preview.url, status: 'ready' })
       return { appId, previewUrl: preview.url }
@@ -159,10 +164,18 @@ export const iterate = action({
       appId: args.appId,
     })
     try {
-      // Confirm the sandbox is alive BEFORE spending tokens: it pauses after
-      // 15 idle minutes (restarted here) and auto-deletes after 2 hours (this
-      // fails fast with a clear error instead of wasting a generation).
-      await daytona.startSandbox(ctx, { sandboxId: app.sandboxId! })
+      // Confirm the sandbox is alive BEFORE spending tokens: it is deleted after
+      // 15 idle minutes or 2 hours, and then this fails fast with a clear error
+      // instead of wasting a generation.
+      await daytona.startSandbox(ctx, { sandboxId: app.sandboxId! }).catch((error) => {
+        // A deleted sandbox reports "destroying" or "destroyed" (or is no longer found)
+        if (
+          /destroy(?:ed|ing)|not[ _]found|failed with 404/i.test(error instanceof Error ? error.message : String(error))
+        ) {
+          throw new Error("The app's sandbox is gone (deleted after 15 idle minutes or 2 hours): build the app again.")
+        }
+        throw error
+      })
       const code = await generateAppCode(
         ctx,
         args.appId,

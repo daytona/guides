@@ -1,8 +1,11 @@
 # AI App Builder — Convex + Daytona
 
-Describe an app in a prompt. An LLM writes the code, a [Daytona](https://www.daytona.io) sandbox runs it, and [Convex](https://www.convex.dev) streams every build step to the browser — ending with the running app rendered live in an iframe via a Daytona preview URL.
+Describe an app in a prompt. An LLM writes the code, a [Daytona](https://www.daytona.com) sandbox runs it, and [Convex](https://www.convex.dev) streams every build step to the browser — ending with the running app rendered live in an iframe via a Daytona preview URL.
 
-Built on the [`@daytona/convex`](https://www.npmjs.com/package/@daytona/convex) component ([directory listing](https://www.convex.dev/components/daytona/convex)).
+Built on the [`@daytona/convex`](https://www.npmjs.com/package/@daytona/convex) component ([directory listing](https://www.convex.dev/components/daytona/convex)), version 3.x, which runs on the Daytona v2 API.
+
+> [!NOTE]
+> The previous version of this example, built on `@daytona/convex` 2.x and the Daytona v0 API, is available [here](https://github.com/daytona/guides/tree/f8e258c25bb30a223f9e431663bdb45c522804dd/typescript/convex/ai-app-builder).
 
 ## How it works
 
@@ -26,7 +29,7 @@ Follow-up prompts ("make it dark mode") regenerate the app file and write it int
 ## Prerequisites
 
 - Node.js 20+
-- A [Daytona API key](https://app.daytona.io/dashboard/keys)
+- A [Daytona API key](https://app.daytona.com/dashboard/keys)
 - An [OpenAI API key](https://platform.openai.com/api-keys)
 
 ## Setup
@@ -83,15 +86,17 @@ ai-app-builder/
 
 ## Component APIs used
 
-`convex/convex.config.ts` installs the component and passes `DAYTONA_API_KEY` into it (`app.use(daytona, { env: { DAYTONA_API_KEY: app.env.DAYTONA_API_KEY } })`). That registration is what `@daytona/convex` 2.x documents: components cannot read the app's env vars. The calls below are unchanged from 1.x — same names and arguments. Synchronous calls also forward the deployment's `DAYTONA_API_KEY`. Optional `DAYTONA_API_URL` (self-hosted Daytona; default `https://app.daytona.io/api`) is set on the deployment with `npx convex env set DAYTONA_API_URL https://your-daytona-host/api`. It is not passed down in `convex.config.ts`; the client forwards the deployment value on each call. A value in a local `.env` file is not read by Convex actions.
+`convex/convex.config.ts` installs the component and passes `DAYTONA_API_KEY` into it (`app.use(daytona, { env: { DAYTONA_API_KEY: app.env.DAYTONA_API_KEY } })`). That registration is what `@daytona/convex` documents: components cannot read the app's env vars. Synchronous calls also forward the deployment's `DAYTONA_API_KEY`. Your existing Daytona API key works with the v2 API. `@daytona/convex` 3.x talks to `https://api.daytona.com`; for a self-hosted Daytona or the v0 API, stay on `@daytona/convex@2` (see the component's [migration notes](https://github.com/daytona/integrations/tree/main/packages/convex#migrating-from-2x)).
 
 | Call | Purpose |
 | --- | --- |
-| `daytona.createSandbox` | isolated sandbox per generated app (auto-stops after 15 idle minutes, auto-deletes after 2 hours) |
-| `daytona.writeFile` | write the Vite scaffold and each generated/updated `App.jsx` |
+| `daytona.createSandbox` | a throwaway sandbox per generated app, from the `node:22-bookworm` image (`imageRef`; Daytona's base image has no Node.js). `persistent: false` with `autoStopInterval: 15` and `lifetimeSeconds: 7200`: deleted after 15 idle minutes, and 2 hours after creation at the latest |
+| `daytona.writeFile` | write the Vite scaffold and each generated/updated `App.jsx` into `/root/app` (the sandbox runs as `root`) |
 | `daytona.run` | `npm install`, start the dev server (backgrounded with `nohup … &`), readiness poll |
-| `daytona.startSandbox` | restart a paused sandbox before follow-up edits (`writeFile` doesn't auto-start the way `run` does) |
-| `daytona.getPreviewUrl` | signed URL for port 3000, rendered in the iframe |
+| `daytona.startSandbox` | confirm the sandbox still exists before a follow-up edit spends tokens; a deleted sandbox fails fast with "build the app again" |
+| `daytona.getPreviewUrl` | signed URL for port 3000, valid for the sandbox's 2-hour lifetime, rendered in the iframe |
+
+Daytona preview URLs are private by default: the signed URL carries its own access token, so the iframe opens without a Daytona sign-in. Anyone holding the URL can open the app until it expires. The scaffold's `vite.config.js` binds the dev server to all interfaces (`host: true`) and sets `allowedHosts: true`, so Vite accepts the preview domain.
 
 ## Security note
 
@@ -99,7 +104,7 @@ This is a development example: its Convex functions are unauthenticated, and any
 
 ## Sandbox lifecycle & cost notes
 
-Generated sandboxes are labeled `created-by: convex-ai-app-builder`, pause after 15 idle minutes, and auto-delete after 2 hours — so experiments clean themselves up. Delete one immediately from the [Daytona dashboard](https://app.daytona.io) or with `daytona.deleteSandbox`.
+Generated sandboxes are labeled `created-by: convex-ai-app-builder` and are deleted after 15 idle minutes (viewing the preview counts as activity), and 2 hours after creation at the latest — so experiments clean themselves up. A follow-up edit after that fails with a clear error; build the app again. Delete one immediately from the [Daytona dashboard](https://app.daytona.com) or with `daytona.deleteSandbox`. The first build pulls the `node:22-bookworm` image into your Daytona project; later builds reuse it.
 
 ## License
 
