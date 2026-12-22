@@ -1,0 +1,27 @@
+typescript/flue/.env.example
+  s_01f40716850ee6::t_43fa748f42c331 10
+typescript/flue/.flue/agents/bug-fix.ts
+  s_01f40716850ee6::t_49d12a727fe431 64-69,84-86,90,138,178
+typescript/flue/.flue/connectors/daytona.ts
+  s_01f40716850ee6::t_d55e38d1f65af4 18-19,24,27,41,47,51,55-59,63,66-69,74-75,80,82-84,93,97-103,110-115,117-119,132-133
+typescript/flue/README.md
+  s_01f40716850ee6::t_1280f6d8c1fb9d 5,17-18,30,51,53,61-62,70-114,275,312,325-329,331,341-342
+typescript/flue/package.json
+  s_01f40716850ee6::t_72b12918dcabb2 27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e39db7d93095b5d0d06b9a3756e9f1b8be59f284",
+  "prompts": {},
+  "sessions": {
+    "s_01f40716850ee6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d620379bdffe2SbbaB7KLk0v4S",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
