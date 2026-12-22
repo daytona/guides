@@ -1,0 +1,25 @@
+python/model-serving/sglang/README.md
+  s_f86ffc3bfd0078::t_a7c509f5061138 89,91,150
+python/model-serving/sglang/serve_sglang.py
+  s_f86ffc3bfd0078::t_d1b9257a041937 40,45
+python/model-serving/vllm/README.md
+  s_f86ffc3bfd0078::t_a2bf7a7d8ad1ad 142
+python/model-serving/vllm/serve_vllm.py
+  s_f86ffc3bfd0078::t_bbff3b3712d136 45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e3d73a62c84027ffc0b495800f549b54c1fbb198",
+  "prompts": {},
+  "sessions": {
+    "s_f86ffc3bfd0078": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d6259bc14ffecBpC8DmRY6hnUW",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
