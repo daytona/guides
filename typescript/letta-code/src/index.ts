@@ -4,7 +4,7 @@
  */
 
 import { Daytona } from '@daytona/sdk'
-import { Sandbox } from '@daytona/sdk/v0'
+import { Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
 import * as readline from 'readline'
 import { LettaSession } from './letta-session'
@@ -29,71 +29,139 @@ async function main() {
     process.exit(1)
   }
 
+  // The model the agent runs on: any model handle your Letta organization can use
+  const model = process.env.LETTA_MODEL || 'openai/gpt-5.4-mini'
+
   // Initialize the Daytona client
   const daytona = new Daytona({ apiKey })
 
   let sandbox: Sandbox | undefined
+  let lettaSession: LettaSession | undefined
 
-  // Reusable cleanup handler to delete the sandbox on exit
-  const cleanup = async () => {
-    try {
-      console.log('\nCleaning up...')
-      if (sandbox) await sandbox.delete()
-    } catch (e) {
-      console.error('Error deleting sandbox:', e)
-    } finally {
-      process.exit(0)
+  // Delete the Letta agent this run created, so repeated runs don't pile up agents
+  // (Letta plans limit how many agents an organization can keep)
+  const deleteAgent = async () => {
+    const agentId = lettaSession?.agentId
+    if (!agentId) return
+    const response = await fetch(`https://api.letta.com/v1/agents/${agentId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${process.env.SANDBOX_LETTA_API_KEY}` },
+      // Don't let a stalled request keep the script from exiting
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (!response.ok && response.status !== 404) {
+      throw new Error(`HTTP ${response.status} deleting Letta agent ${agentId}`)
     }
   }
 
+  // Reusable cleanup handler to delete the sandbox and the Letta agent on exit
+  let exiting = false
+  const cleanup = async (exitCode = 0) => {
+    if (exiting) return
+    exiting = true
+    console.log('\nCleaning up...')
+    try {
+      if (sandbox) await sandbox.delete()
+    } catch (e) {
+      console.error('Error deleting sandbox:', e)
+    }
+    try {
+      await deleteAgent()
+    } catch (e) {
+      console.error('Error deleting Letta agent:', e)
+    }
+    process.exit(exitCode)
+  }
+
   try {
-    // Create a new Daytona sandbox
+    // Create a new Daytona sandbox from the official Node.js image, since Letta Code
+    // is an npm package and the default sandbox image has no Node.js. Pulling the same
+    // reference again returns the image already registered.
     console.log('Creating sandbox...')
-    sandbox = await daytona.v0.create({
-      envVars: { LETTA_API_KEY: process.env.SANDBOX_LETTA_API_KEY },
+    const image = await daytona.v2.images.pull('node:22-bookworm')
+    sandbox = await daytona.v2.create(image.id, {
+      env: {
+        LETTA_API_KEY: process.env.SANDBOX_LETTA_API_KEY,
+        // Keep the pinned Letta Code version: it otherwise updates itself to the latest
+        // release every time it starts
+        DISABLE_AUTOUPDATER: '1',
+      },
+      // Delete the sandbox one hour after creation, even if this script never
+      // cleans up. Raise timeoutSeconds for longer sessions.
+      lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete' },
     })
+    const activeSandbox = sandbox
 
     // Register cleanup handler on process exit
-    process.once('SIGINT', cleanup)
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => cleanup())
 
     // Install Letta Code in the sandbox
     console.log('Installing Letta Code...')
-    await sandbox.process.executeCommand('npm install -g @letta-ai/letta-code@0.12.5').then((r: any) => {
-      if (r.exitCode) throw new Error('Error installing Letta Code: ' + r.result)
+    await sandbox.exec('npm install -g @letta-ai/letta-code@0.34.110').then((r) => {
+      if (r.exitCode) throw new Error('Error installing Letta Code: ' + r.output)
     })
 
     // Create the URL pattern for Daytona preview links
     // This is a URL where {PORT} is a placeholder for the port number
     // We first generate a preview link with the dummy port 1234, then replace it with {PORT}
-    const previewLink = await sandbox.getPreviewLink(1234)
+    const previewLink = await sandbox.ports.previewLink(1234)
     const previewUrlPattern = previewLink.url.replace(/1234/, '{PORT}')
 
     // Configure the system prompt
     const systemPrompt = [
       'You are running in a Daytona sandbox.',
-      `When running services on localhost, they will be accessible as: ${previewUrlPattern}`,
+      // Letta Code otherwise looks for a git repository to work in and asks for one
+      'Create new projects in their own folder in the current directory; they need no git repository or worktree.',
+      'Run services on a port between 3000 and 9999.',
+      // Preview requests reach the server through the sandbox network with an internal
+      // Host header, so a server bound to localhost or one that checks the host rejects them.
+      'Bind servers to 0.0.0.0, not localhost or 127.0.0.1, and make dev servers that check the Host header accept any host.',
+      'Vite rejects preview requests unless its config allows all hosts, and it has no command-line flag for that: before starting a Vite dev server, add server: { host: "0.0.0.0", allowedHosts: true } to the existing vite.config.* file, keeping its other settings, or create a vite.config.js with it if there is none.',
+      `When running services, they will be accessible as: ${previewUrlPattern}`,
       'When starting a server, always give the user the preview URL to access it.',
     ].join(' ')
 
+    // Expose the web services the agent started, so their preview URLs open
+    // (private: the browser asks you to sign in to Daytona)
+    const exposeListeningPorts = async () => {
+      const { items: listeningPorts } = await activeSandbox.ports.list()
+      for (const port of listeningPorts) {
+        if (port >= 3000 && port <= 9999) await activeSandbox.ports.expose(port)
+      }
+    }
+
     // Start Letta Code using PTY for bidirectional communication
-    const lettaSession = new LettaSession(sandbox)
-    await lettaSession.initialize(systemPrompt)
+    lettaSession = new LettaSession(sandbox)
+    await lettaSession.initialize(systemPrompt, model)
+    const activeSession = lettaSession
+
+    // Letta Code can also exit while the prompt waits for input: report it and clean up
+    activeSession.exited.catch((error) => {
+      if (exiting) return
+      console.error(error)
+      cleanup(1)
+    })
 
     // Set up readline interface for user input
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
 
     // Register cleanup handler on readline SIGINT
-    rl.once('SIGINT', cleanup)
+    rl.once('SIGINT', () => cleanup())
 
     // Start the interactive prompt loop
     while (true) {
       const prompt = await new Promise<string>((resolve) => rl.question('User: ', resolve))
-      if (prompt.trim()) await lettaSession.processPrompt(prompt)
+      if (prompt.trim()) {
+        await activeSession.processPrompt(prompt)
+        await exposeListeningPorts()
+      }
     }
   } catch (error) {
+    // Deleting the sandbox on Ctrl+C also closes the Letta Code PTY; the cleanup
+    // already under way exits.
+    if (exiting) return
     console.error(error)
-    if (sandbox) await sandbox.delete()
-    process.exit(1)
+    await cleanup(1)
   }
 }
 
