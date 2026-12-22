@@ -4,7 +4,7 @@
  */
 
 import { Daytona } from '@daytona/sdk'
-import { Sandbox } from '@daytona/sdk/v0'
+import type { Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
 import * as readline from 'readline'
 import { Session } from './session.js'
@@ -37,20 +37,26 @@ async function main(): Promise<void> {
 
   try {
     console.log('Creating sandbox...')
-    sandbox = await daytona.v0.create({ public: true })
+    // OpenCode needs Node.js, so the sandbox runs from the official Node.js image
+    const image = await daytona.v2.images.pull('node:22-bookworm')
+    sandbox = await daytona.v2.create(image.id, {
+      // Delete the sandbox after one hour, even if the cleanup handler never runs
+      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
+    })
     process.once('SIGINT', cleanup)
 
     console.log('Installing OpenCode in sandbox...')
-    await sandbox.process.executeCommand('npm i -g opencode-ai@1.1.1')
+    const install = await sandbox.exec('npm i -g opencode-ai@1.1.1', { executionTimeoutSeconds: 300 })
+    if (install.exitCode !== 0) throw new Error('Failed to install OpenCode: ' + install.stderr)
 
     // Start OpenCode server and wait until it is listening.
-    const { baseUrl, ready } = await Server.start(sandbox)
+    const { baseUrl, token, ready } = await Server.start(sandbox)
     await ready
     console.log('Preview:', baseUrl)
     console.log('Press Ctrl+C at any time to exit.')
 
     // Create OpenCode session and run interactive prompt loop.
-    const session = await Session.create(baseUrl)
+    const session = await Session.create(baseUrl, token)
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
     rl.once('SIGINT', cleanup)
 
@@ -58,11 +64,22 @@ async function main(): Promise<void> {
       const query = await new Promise<string>((resolve) => rl.question('User: ', resolve))
       if (!query.trim()) continue
       await session.runQuery(query)
+
+      // Make the web services the agent started reachable through their preview URLs
+      // (private: the browser asks you to sign in to Daytona)
+      const { items: listeningPorts } = await sandbox.ports.list()
+      for (const port of listeningPorts) {
+        if (port >= 3000 && port <= 9999) await sandbox.ports.expose(port)
+      }
       console.log('')
     }
   } catch (error) {
     console.error('An error occurred:', error)
-    if (sandbox) await sandbox.delete()
+    try {
+      if (sandbox) await sandbox.delete()
+    } catch (e) {
+      console.error('Error deleting sandbox:', e)
+    }
     process.exit(1)
   }
 }
