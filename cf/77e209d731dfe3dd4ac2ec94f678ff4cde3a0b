@@ -1,0 +1,23 @@
+python/claude/claude-managed-agents/README.md
+  s_e555fee60a07e0::t_ce2e27cbce1d1e 38,51,71
+python/claude/claude-managed-agents/build_default_image.py
+  s_e555fee60a07e0::t_e4386e03f9574f 23,40-43
+python/claude/claude-managed-agents/host_lib.py
+  s_e555fee60a07e0::t_243abef77a7b00 32,162-168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cf77e209d731dfe3dd4ac2ec94f678ff4cde3a0b",
+  "prompts": {},
+  "sessions": {
+    "s_e555fee60a07e0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d62038abcffekRj60YT2S6x6Mq",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
