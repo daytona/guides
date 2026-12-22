@@ -20,8 +20,10 @@ Your application creates interactions with your Gemini API key (`run_agent.py`).
 - For the per-interaction mode, the `gemini-api` CLI on the host that runs the poller, at the same version as the worker snapshot. The install script's `GEMINI_VERSION` pins the binary it downloads:
 
   ```
-  curl -fsSL https://raw.githubusercontent.com/google-gemini/gemini-api-cli/main/scripts/install.sh | GEMINI_VERSION=v0.4.6 bash
+  curl -fsSL https://raw.githubusercontent.com/google-gemini/gemini-api-cli/main/scripts/install.sh | GEMINI_VERSION=v0.8.0 bash
   ```
+
+  With v0.4.6, which earlier versions of this guide pinned, a worker claims an interaction's lease and then never runs its tools, so the interaction stalls.
 
 ## Setup
 
@@ -56,7 +58,7 @@ The API returns the environment key only once. Use the environment id exactly as
 .venv/bin/python build_snapshot.py
 ```
 
-Builds a Daytona snapshot from `Dockerfile` (Python 3.12, git, ripgrep, jq, and the `gemini-api` CLI pinned to v0.4.6 and checksum-verified) and names it `gemini-managed-agents-{sha8}` after the Dockerfile's SHA-256. It skips the build if that snapshot already exists and is active, and exits with an error if it exists in another state, for example after a failed build.
+Builds a Daytona snapshot from `Dockerfile` (Python 3.12, git, ripgrep, jq, and the `gemini-api` CLI pinned to v0.8.0 and checksum-verified) and names it `gemini-managed-agents-{sha8}` after the Dockerfile's SHA-256. It skips the build if that snapshot already exists and is active, and exits with an error if it exists in another state, for example after a failed build.
 
 Sandboxes get 2 vCPU, 4 GB memory, and 10 GB disk. To change that, edit `RESOURCES` in `build_snapshot.py`, then delete the existing snapshot or set `SNAPSHOT_NAME` before rerunning the script: the snapshot name only tracks the Dockerfile, so the old snapshot would otherwise be reused.
 

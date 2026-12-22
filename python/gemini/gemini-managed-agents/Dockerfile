@@ -3,7 +3,7 @@
 # gemini-managed-agents-<sha8>, where <sha8> comes from this file's SHA-256.
 FROM python:3.12-slim-bookworm
 
-ARG GEMINI_API_CLI_VERSION=0.4.6
+ARG GEMINI_API_CLI_VERSION=0.8.0
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
