@@ -17,8 +17,7 @@ import anthropic
 import dotenv
 import host_lib
 
-from daytona import Daytona
-from daytona.v0 import DaytonaNotFoundError
+from daytona import Daytona, DaytonaNotFoundError
 
 dotenv.load_dotenv(override=True)
 
@@ -322,80 +321,76 @@ def drain_work(
 
 def janitor_once(*, recover_crashed_runners: bool = True) -> None:
     """One pass over labeled Daytona sandboxes."""
-    page_number = 1
     deleted = 0
-    archived = 0
+    retired = 0
     stopped = 0
     restarted = 0
     backfilled = 0
     recovery_requests: list[tuple[str, str]] = []
 
-    while True:
-        try:
-            page = DAYT.v0.list(
-                labels={host_lib.ENVIRONMENT_ID_LABEL: ENVIRONMENT_ID},
-                page=page_number,
-                limit=100,
-            )
-        except Exception as e:
-            print(f"[janitor] daytona list failed: {type(e).__name__}: {e}", flush=True)
-            return
+    # Search results can lag behind recent changes (labels, states), so every listed
+    # sandbox is read again under its session lock before the janitor acts on it.
+    try:
+        listed = list(DAYT.v2.search_iter(labels={host_lib.ENVIRONMENT_ID_LABEL: ENVIRONMENT_ID}))
+    except Exception as e:
+        print(f"[janitor] daytona search failed: {type(e).__name__}: {e}", flush=True)
+        return
 
-        for sb in page.items:
-            listed_sid = (getattr(sb, "labels", None) or {}).get(host_lib.SESSION_ID_LABEL)
-            if not listed_sid:
+    for sb in listed:
+        listed_sid = (getattr(sb, "labels", None) or {}).get(host_lib.SESSION_ID_LABEL)
+        if not listed_sid:
+            continue
+        with session_lock(listed_sid):
+            try:
+                sb.refresh_data()
+            except DaytonaNotFoundError:
                 continue
-            with session_lock(listed_sid):
-                try:
-                    sb.refresh_data()
-                except Exception as e:
-                    print(f"[janitor] refresh {sb.id} failed: {type(e).__name__}: {e}", flush=True)
-                    continue
+            except Exception as e:
+                print(f"[janitor] refresh {sb.id} failed: {type(e).__name__}: {e}", flush=True)
+                continue
+            if sb.state in ("destroying", "destroyed"):
+                continue
 
-                labels = getattr(sb, "labels", None) or {}
-                sid = labels.get(host_lib.SESSION_ID_LABEL)
-                if not sid:
-                    continue
-                if sid != listed_sid:
-                    print(
-                        f"[janitor] sandbox {sb.id} session label changed "
-                        f"{listed_sid!r} -> {sid!r}; skipping this pass",
-                        flush=True,
-                    )
-                    continue
+            labels = getattr(sb, "labels", None) or {}
+            sid = labels.get(host_lib.SESSION_ID_LABEL)
+            if not sid:
+                continue
+            if sid != listed_sid:
+                print(
+                    f"[janitor] sandbox {sb.id} session label changed "
+                    f"{listed_sid!r} -> {sid!r}; skipping this pass",
+                    flush=True,
+                )
+                continue
 
-                if labels.get(host_lib.ENVIRONMENT_ID_LABEL) != ENVIRONMENT_ID:
-                    print(
-                        f"[janitor] sandbox {sb.id} environment label changed; skipping this pass",
-                        flush=True,
-                    )
-                    continue
+            if labels.get(host_lib.ENVIRONMENT_ID_LABEL) != ENVIRONMENT_ID:
+                print(
+                    f"[janitor] sandbox {sb.id} environment label changed; skipping this pass",
+                    flush=True,
+                )
+                continue
 
-                mode = labels.get(host_lib.MODE_LABEL)
-                if mode == host_lib.MODE_IN_SANDBOX:
-                    d, s, a, b = _janitor_handle_in_sandbox(
-                        sb,
-                        labels,
-                        sid,
-                        recovery_requests,
-                        recover_crashed_runners=recover_crashed_runners,
-                    )
-                elif mode == host_lib.MODE_TERMINAL:
-                    d, s, a, b = _janitor_handle_terminal(sb, labels, sid)
-                elif mode == host_lib.MODE_PREPARED:
-                    continue
-                else:
-                    print(f"[janitor] sandbox {sb.id} has unknown mode {mode!r}; skipping", flush=True)
-                    continue
+            mode = labels.get(host_lib.MODE_LABEL)
+            if mode == host_lib.MODE_IN_SANDBOX:
+                d, s, a, b = _janitor_handle_in_sandbox(
+                    sb,
+                    labels,
+                    sid,
+                    recovery_requests,
+                    recover_crashed_runners=recover_crashed_runners,
+                )
+            elif mode == host_lib.MODE_TERMINAL:
+                d, s, a, b = _janitor_handle_terminal(sb, labels, sid)
+            elif mode == host_lib.MODE_PREPARED:
+                continue
+            else:
+                print(f"[janitor] sandbox {sb.id} has unknown mode {mode!r}; skipping", flush=True)
+                continue
 
-                deleted += d
-                stopped += s
-                archived += a
-                backfilled += b
-
-        if page_number >= int(page.total_pages):
-            break
-        page_number += 1
+            deleted += d
+            stopped += s
+            retired += a
+            backfilled += b
 
     for sid, sandbox_id in recovery_requests:
         try:
@@ -406,7 +401,7 @@ def janitor_once(*, recover_crashed_runners: bool = True) -> None:
 
         with session_lock(sid):
             try:
-                sb = DAYT.v0.get(sandbox_id)
+                sb = DAYT.v2.get(sandbox_id)
             except DaytonaNotFoundError:
                 print(f"[janitor] recovery sandbox {sandbox_id} no longer exists", flush=True)
                 continue
@@ -434,7 +429,7 @@ def janitor_once(*, recover_crashed_runners: bool = True) -> None:
                 archived_at = getattr(session, "archived_at", None)
             except anthropic.NotFoundError:
                 print(
-                    f"[janitor] recovery session {sid} no longer exists; " "next janitor pass will archive the sandbox",
+                    f"[janitor] recovery session {sid} no longer exists; " "next janitor pass will retire the sandbox",
                     flush=True,
                 )
                 continue
@@ -447,7 +442,7 @@ def janitor_once(*, recover_crashed_runners: bool = True) -> None:
 
             if archived_at or status == "terminated":
                 print(
-                    f"[janitor] recovery session {sid} is terminal; " "next janitor pass will archive the sandbox",
+                    f"[janitor] recovery session {sid} is terminal; " "next janitor pass will retire the sandbox",
                     flush=True,
                 )
             elif status == "idle":
@@ -468,9 +463,9 @@ def janitor_once(*, recover_crashed_runners: bool = True) -> None:
                     flush=True,
                 )
 
-    if deleted or archived or stopped or restarted or backfilled:
+    if deleted or retired or stopped or restarted or backfilled:
         print(
-            f"[janitor] cleaned up deleted={deleted} archived={archived} stopped={stopped} "
+            f"[janitor] cleaned up deleted={deleted} retired={retired} stopped={stopped} "
             f"restarted={restarted} backfilled={backfilled}",
             flush=True,
         )
@@ -486,43 +481,43 @@ def _janitor_handle_in_sandbox(
 ) -> tuple[int, int, int, int]:
     deleted = 0
     stopped = 0
-    archived = 0
+    retired = 0
     backfilled = 0
 
     state = getattr(sb, "state", None)
     if state == "started":
         try:
             if host_lib.runner_alive(sb):
-                return deleted, stopped, archived, backfilled
+                return deleted, stopped, retired, backfilled
         except Exception as e:
             print(f"[janitor] runner probe {sb.id} failed: {type(e).__name__}: {e}", flush=True)
-            return deleted, stopped, archived, backfilled
+            return deleted, stopped, retired, backfilled
 
         try:
             session = CLIENT.beta.sessions.retrieve(sid, timeout=10.0)
         except anthropic.NotFoundError:
             try:
                 host_lib.merge_labels(sb, **{host_lib.WORK_ID_LABEL: None})
-                host_lib.archive_sandbox(sb)
-                archived += 1
-                print(f"[janitor] archived sandbox {sb.id} for missing session {sid}", flush=True)
+                host_lib.retire_sandbox(sb)
+                retired += 1
+                print(f"[janitor] retired sandbox {sb.id} for missing session {sid}", flush=True)
             except Exception as e:
-                print(f"[janitor] archive missing-session {sb.id} failed: {type(e).__name__}: {e}", flush=True)
-            return deleted, stopped, archived, backfilled
+                print(f"[janitor] retire missing-session {sb.id} failed: {type(e).__name__}: {e}", flush=True)
+            return deleted, stopped, retired, backfilled
         except Exception as e:
             print(f"[janitor] retrieve session {sid} failed: {type(e).__name__}: {e}", flush=True)
-            return deleted, stopped, archived, backfilled
+            return deleted, stopped, retired, backfilled
 
         status = getattr(session, "status", None)
         if getattr(session, "archived_at", None) or status == "terminated":
             try:
                 host_lib.merge_labels(sb, **{host_lib.WORK_ID_LABEL: None})
-                host_lib.archive_sandbox(sb)
-                archived += 1
-                print(f"[janitor] archived terminal sandbox {sb.id} (session {sid})", flush=True)
+                host_lib.retire_sandbox(sb)
+                retired += 1
+                print(f"[janitor] retired terminal sandbox {sb.id} (session {sid})", flush=True)
             except Exception as e:
-                print(f"[janitor] archive {sb.id} failed: {type(e).__name__}: {e}", flush=True)
-            return deleted, stopped, archived, backfilled
+                print(f"[janitor] retire {sb.id} failed: {type(e).__name__}: {e}", flush=True)
+            return deleted, stopped, retired, backfilled
 
         if status == "idle":
             try:
@@ -532,7 +527,7 @@ def _janitor_handle_in_sandbox(
                 print(f"[janitor] stopped idle sandbox {sb.id} (session {sid})", flush=True)
             except Exception as e:
                 print(f"[janitor] idle handling {sb.id} failed: {type(e).__name__}: {e}", flush=True)
-            return deleted, stopped, archived, backfilled
+            return deleted, stopped, retired, backfilled
 
         if status == "running":
             try:
@@ -551,18 +546,18 @@ def _janitor_handle_in_sandbox(
                     f"[janitor] runner missing for running session {sid} " "and polling loop owns work recovery",
                     flush=True,
                 )
-            return deleted, stopped, archived, backfilled
+            return deleted, stopped, retired, backfilled
 
         print(
             f"[janitor] sandbox {sb.id} session {sid} has unknown status {status!r}; skipping",
             flush=True,
         )
-        return deleted, stopped, archived, backfilled
+        return deleted, stopped, retired, backfilled
 
-    if state in ("stopped", "archived"):
+    if state == "stopped":
         deleted, backfilled = _janitor_reap_by_stopped_at(sb, labels, sid, delete_reason="long-idle")
 
-    return deleted, stopped, archived, backfilled
+    return deleted, stopped, retired, backfilled
 
 
 def _janitor_handle_terminal(sb, labels: dict, sid: str) -> tuple[int, int, int, int]:

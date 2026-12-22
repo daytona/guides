@@ -21,17 +21,28 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from daytona import Daytona
-from daytona.v0 import CreateSandboxFromSnapshotParams, DaytonaConflictError, DaytonaNotFoundError
+from daytona import (
+    Daytona,
+    DaytonaConflictError,
+    DaytonaConnectionError,
+    DaytonaError,
+    DaytonaInternalServerError,
+    DaytonaServiceUnavailableError,
+)
+from daytona.v2 import Resources
+from daytona.v2.errors import SandboxCreateRequestTimeoutError, SandboxTerminalStateError
 
 REPO = pathlib.Path(__file__).resolve().parent
 RUNNER_LOG = "/tmp/sandbox_runner.log"
-RUNNER_PIDFILE = "/home/daytona/sandbox_runner.pid"
-RUNNER_EXITCODE_FILE = "/home/daytona/sandbox_runner.exit"
+# Daytona v2 sandboxes run as root, with home /root.
+RUNNER_DIR = "/root"
+RUNNER_SCRIPT = f"{RUNNER_DIR}/sandbox_runner.py"
+RUNNER_PIDFILE = f"{RUNNER_DIR}/sandbox_runner.pid"
+RUNNER_EXITCODE_FILE = f"{RUNNER_DIR}/sandbox_runner.exit"
 STOPPED_AT_LABEL = "byoc.stopped_at"
 WORK_ID_LABEL = "byoc.work_id"
 DEFAULT_DOCKERFILE = REPO / "Dockerfile.default"
-SNAPSHOT_NAME_METADATA_KEY = "daytona.snapshot_name"
+IMAGE_NAME_METADATA_KEY = "daytona.image_name"
 SANDBOX_ID_METADATA_KEY = "daytona.sandbox_id"
 SESSION_ID_LABEL = "byoc.session_id"
 ENVIRONMENT_ID_LABEL = "byoc.environment_id"
@@ -39,7 +50,14 @@ MODE_LABEL = "byoc.mode"
 MODE_IN_SANDBOX = "in-sandbox"
 MODE_PREPARED = "prepared"
 MODE_TERMINAL = "terminal"
-AUTO_ARCHIVE_INTERVAL_MINUTES = 1440
+# 1 core is 2 vCPUs. Edit to size the session sandboxes.
+RESOURCES = Resources(cpu=1, memory_mib=8192, disk_mib=10240)
+# Session sandboxes are persistent: a stop keeps their disk for the next start. As a
+# safety net, a sandbox is stopped this long after each start (24 hours is the most
+# a lifecycle timeout allows); the orchestrator normally stops idle ones much sooner.
+SANDBOX_RUN_SECONDS = 86400
+# Waits between create attempts after a dropped connection or a 5xx answer.
+CREATE_RETRY_DELAYS = (1.0, 3.0)
 
 
 class SandboxSelectionError(ValueError):
@@ -60,7 +78,7 @@ class RunnerLaunchDeferred(RuntimeError):
 
 @dataclass(frozen=True)
 class SandboxSelection:
-    snapshot_name: str | None = None
+    image_name: str | None = None
     sandbox_id: str | None = None
 
 
@@ -72,8 +90,8 @@ class RunnerProcessState:
     detail: str | None = None
 
 
-def default_snapshot_name() -> str:
-    explicit = os.environ.get("DEFAULT_SNAPSHOT_NAME")
+def default_image_name() -> str:
+    explicit = os.environ.get("DEFAULT_IMAGE_NAME")
     if explicit:
         return explicit
     sha = hashlib.sha256(DEFAULT_DOCKERFILE.read_bytes()).hexdigest()[:8]
@@ -86,15 +104,13 @@ def sandbox_name(session_id: str) -> str:
 
 def sandbox_selection_from_metadata(metadata: dict[str, Any] | None) -> SandboxSelection:
     metadata = metadata or {}
-    snapshot_name = _metadata_string(metadata, SNAPSHOT_NAME_METADATA_KEY)
+    image_name = _metadata_string(metadata, IMAGE_NAME_METADATA_KEY)
     sandbox_id = _metadata_string(metadata, SANDBOX_ID_METADATA_KEY)
 
-    if snapshot_name and sandbox_id:
-        raise SandboxSelectionError(
-            f"{SNAPSHOT_NAME_METADATA_KEY} and {SANDBOX_ID_METADATA_KEY} are mutually exclusive"
-        )
+    if image_name and sandbox_id:
+        raise SandboxSelectionError(f"{IMAGE_NAME_METADATA_KEY} and {SANDBOX_ID_METADATA_KEY} are mutually exclusive")
     return SandboxSelection(
-        snapshot_name=snapshot_name,
+        image_name=image_name,
         sandbox_id=sandbox_id,
     )
 
@@ -109,8 +125,7 @@ def get_or_create_sandbox(
     selection = sandbox_selection_from_metadata(metadata)
     if selection.sandbox_id:
         normal_name = sandbox_name(session_id)
-        with contextlib.suppress(DaytonaNotFoundError):
-            normal_sandbox = daytona.v0.get(normal_name)
+        for normal_sandbox in daytona.v2.find_by_name(normal_name):
             if normal_sandbox.id != selection.sandbox_id:
                 raise SandboxSelectionError(
                     f"session sandbox {normal_name!r} already exists as {normal_sandbox.id!r}; "
@@ -123,31 +138,72 @@ def get_or_create_sandbox(
             selection.sandbox_id,
         )
 
+    # find_by_name reads sandbox search, which catches up shortly after a create. A
+    # create with the same name in that window returns the existing sandbox instead
+    # of a second one (the name is the create's idempotency key), so both paths run
+    # the same mode check.
     name = sandbox_name(session_id)
-    with contextlib.suppress(DaytonaNotFoundError):
-        return _managed_existing_sandbox(daytona.v0.get(name), name)
+    found = daytona.v2.find_by_name(name)
+    if found:
+        return _managed_existing_sandbox(found[0], name)
 
-    params = CreateSandboxFromSnapshotParams(
-        name=name,
-        snapshot=selection.snapshot_name or default_snapshot_name(),
-        labels={
-            SESSION_ID_LABEL: session_id,
-            ENVIRONMENT_ID_LABEL: environment_id,
-            MODE_LABEL: MODE_IN_SANDBOX,
-        },
-    )
     try:
-        sandbox = daytona.v0.create(params, timeout=180)
-    except DaytonaConflictError:
-        return _managed_existing_sandbox(daytona.v0.get(name), name)
-    try:
-        sandbox.set_auto_archive_interval(AUTO_ARCHIVE_INTERVAL_MINUTES)
-    except Exception as e:
-        print(
-            f"[host] set_auto_archive_interval failed for {sandbox.id}: " f"{type(e).__name__}: {e}",
-            flush=True,
+        sandbox = _create_sandbox(
+            daytona,
+            selection.image_name or default_image_name(),
+            name=name,
+            labels={
+                SESSION_ID_LABEL: session_id,
+                ENVIRONMENT_ID_LABEL: environment_id,
+                MODE_LABEL: MODE_IN_SANDBOX,
+            },
+            resources=RESOURCES,
+            persistent=True,
+            lifecycle_policy={"timeout_seconds": SANDBOX_RUN_SECONDS, "on_timeout": "stop"},
+            wait_seconds=180,
         )
-    return sandbox
+    except DaytonaConflictError:
+        # The name is taken by a sandbox created with other options (for example an
+        # older image); manage that one.
+        found = daytona.v2.find_by_name(name)
+        if not found:
+            raise
+        return _managed_existing_sandbox(found[0], name)
+    return _managed_existing_sandbox(sandbox, name)
+
+
+def _is_transient(error: DaytonaError) -> bool:
+    """A create that got no answer, or a 5xx other than 501, may succeed when sent again."""
+    if isinstance(error, (DaytonaConnectionError, SandboxCreateRequestTimeoutError)):
+        return True
+    if isinstance(error, (DaytonaInternalServerError, DaytonaServiceUnavailableError)):
+        return getattr(error, "status_code", None) != 501
+    return False
+
+
+def _create_sandbox(daytona: Daytona, image: str, **options):
+    """Create a sandbox, retrying transient failures.
+
+    A named create derives its idempotency key from the name, so a retry returns the
+    sandbox an earlier attempt created instead of making a second one.
+    """
+    delays = iter(CREATE_RETRY_DELAYS)
+    while True:
+        try:
+            return daytona.v2.create(image, **options)
+        except SandboxTerminalStateError as e:
+            # That sandbox failed before it started and keeps the name's key until it
+            # is deleted: delete it and retry.
+            with contextlib.suppress(DaytonaError):
+                daytona.v2.delete(e.sandbox_id)
+            delay = next(delays, None)
+            if delay is None:
+                raise
+        except DaytonaError as e:
+            delay = next(delays, None) if _is_transient(e) else None
+            if delay is None:
+                raise
+        time.sleep(delay)
 
 
 def _managed_existing_sandbox(sandbox, name: str):
@@ -167,7 +223,7 @@ def attach_prepared_sandbox(
     environment_id: str,
     sandbox_id: str,
 ):
-    sandbox = daytona.v0.get(sandbox_id)
+    sandbox = daytona.v2.get(sandbox_id)
     sandbox.refresh_data()
     labels = dict(getattr(sandbox, "labels", None) or {})
 
@@ -227,11 +283,11 @@ def _metadata_string(metadata: dict[str, Any], key: str) -> str | None:
 
 
 def ensure_started(sandbox) -> None:
-    sandbox.refresh_data()
-    if sandbox.state in ("stopped", "archived"):
+    # State reads can lag behind a transition (a stop still reads as stopping, a new
+    # sandbox as creating), so wait until it has settled as started or stopped.
+    sandbox.wait(until=["started", "stopped"], timeout=300)
+    if sandbox.state == "stopped":
         sandbox.start(timeout=300)
-    elif sandbox.state != "started":
-        sandbox.wait_for_sandbox_start(timeout=300)
 
 
 def iso8601_utc_now() -> str:
@@ -239,6 +295,8 @@ def iso8601_utc_now() -> str:
 
 
 def merge_labels(sandbox, **changes) -> None:
+    # set_labels replaces the whole set, so start from a fresh read.
+    sandbox.refresh_data()
     labels = dict(getattr(sandbox, "labels", None) or {})
     for key, value in changes.items():
         if value is None:
@@ -262,16 +320,16 @@ def stop_sandbox(sandbox) -> None:
     )
 
 
-def archive_sandbox(sandbox) -> None:
-    sandbox.refresh_data()
+def retire_sandbox(sandbox) -> None:
+    """Stop the sandbox of an ended session and mark it terminal.
+
+    The janitor deletes terminal sandboxes MAX_IDLE_DAYS after they were stopped.
+    """
+    sandbox.wait(until=["started", "stopped"], timeout=300)
     if sandbox.state == "started":
         stop_sandbox(sandbox)
 
     merge_labels(sandbox, **{MODE_LABEL: MODE_TERMINAL})
-
-    sandbox.refresh_data()
-    if sandbox.state not in ("archived", "archiving"):
-        sandbox.archive()
 
 
 def clear_stop_state(sandbox) -> None:
@@ -284,10 +342,10 @@ def clear_stop_state(sandbox) -> None:
 
 
 def preflight_runner_environment(sandbox) -> None:
-    script = """
+    script = f"""
     set -eu
-    mkdir -p /home/daytona /mnt/session
-    test -w /home/daytona
+    mkdir -p {RUNNER_DIR} /mnt/session
+    test -w {RUNNER_DIR}
     test -w /mnt/session
     command -v bash >/dev/null
     command -v python3.12 >/dev/null
@@ -297,28 +355,25 @@ def preflight_runner_environment(sandbox) -> None:
     command -v awk >/dev/null
     command -v tr >/dev/null
     """
-    r = sandbox.process.exec("bash -lc " + shlex.quote(script), timeout=30)
-    if r.exit_code not in (0, None):
+    r = sandbox.exec("bash -lc " + shlex.quote(script), timeout=30)
+    if r.exit_code != 0:
         raise RuntimeError(
-            "sandbox is missing runner prerequisites " f"(exit {r.exit_code}); output:\n{r.result or '<empty>'}"
+            "sandbox is missing runner prerequisites " f"(exit {r.exit_code}); output:\n{r.output or '<empty>'}"
         )
 
 
 def install_runner(sandbox) -> None:
     preflight_runner_environment(sandbox)
-    r = sandbox.process.exec("mkdir -p /mnt/session && chmod 777 /mnt/session", timeout=10)
-    if r.exit_code not in (0, None):
-        raise RuntimeError(f"failed to prepare /mnt/session (exit {r.exit_code}); " f"output:\n{r.result or '<empty>'}")
-    sandbox.fs.upload_file(
-        (REPO / "sandbox_runner.py").read_bytes(),
-        "/home/daytona/sandbox_runner.py",
-    )
-    r = sandbox.process.exec(
+    r = sandbox.exec("mkdir -p /mnt/session && chmod 777 /mnt/session", timeout=10)
+    if r.exit_code != 0:
+        raise RuntimeError(f"failed to prepare /mnt/session (exit {r.exit_code}); " f"output:\n{r.output or '<empty>'}")
+    sandbox.fs.upload_file(REPO / "sandbox_runner.py", RUNNER_SCRIPT)
+    r = sandbox.exec(
         "python3.12 -m pip install --quiet --user 'anthropic>=0.103'",
         timeout=180,
     )
-    if r.exit_code not in (0, None):
-        raise RuntimeError(f"sandbox pip install failed (exit {r.exit_code}); " f"output:\n{r.result or '<empty>'}")
+    if r.exit_code != 0:
+        raise RuntimeError(f"sandbox pip install failed (exit {r.exit_code}); " f"output:\n{r.output or '<empty>'}")
 
 
 def runner_process_state(sandbox) -> RunnerProcessState:
@@ -351,7 +406,7 @@ def runner_process_state(sandbox) -> RunnerProcessState:
 
     find_stale_runner() {{
       ps -eo pid=,comm=,args= |
-        awk '$2 == "python3.12" && $0 ~ "/home/daytona/sandbox_runner.py" {{print $1; exit}}'
+        awk '$2 == "python3.12" && $0 ~ "{RUNNER_SCRIPT}" {{print $1; exit}}'
     }}
 
     if ! test -s "$pidfile"; then
@@ -373,9 +428,8 @@ def runner_process_state(sandbox) -> RunnerProcessState:
     esac
 
     if kill -0 "$pid" 2>/dev/null; then
-      # PID 1 in Daytona sandboxes is `daytona sleep infinity`, which does
-      # not reap orphans; an exited runner can linger as a zombie while
-      # `kill -0` still succeeds.
+      # An exited runner can linger as a zombie while `kill -0` still
+      # succeeds, until something reaps it.
       proc_state=$(awk '{{print $3}}' /proc/"$pid"/stat 2>/dev/null)
       if test -n "$proc_state" && test "$proc_state" != "Z"; then
         emit running "$pid" null ""
@@ -386,10 +440,10 @@ def runner_process_state(sandbox) -> RunnerProcessState:
       emit missing_process "$pid" null ""
     fi
     """
-    r = sandbox.process.exec("bash -lc " + shlex.quote(script), timeout=10)
-    if r.exit_code not in (0, None):
+    r = sandbox.exec("bash -lc " + shlex.quote(script), timeout=10)
+    if r.exit_code != 0:
         return RunnerProcessState("unknown", detail=f"probe_exit_{r.exit_code}")
-    raw = (r.result or "").strip().splitlines()
+    raw = (r.stdout or "").strip().splitlines()
     if not raw:
         return RunnerProcessState("unknown", detail="empty_probe_output")
     try:
@@ -449,7 +503,7 @@ def stop_existing_runner_process_group(sandbox) -> None:
       exit 0
     fi
 
-    stale=$(ps -eo pid=,comm=,args= | awk '$2 == "python3.12" && $0 ~ "/home/daytona/sandbox_runner.py" {{print $1}}')
+    stale=$(ps -eo pid=,comm=,args= | awk '$2 == "python3.12" && $0 ~ "{RUNNER_SCRIPT}" {{print $1}}')
     if test -n "$stale"; then
       echo "pidfile missing; stopping stale sandbox_runner.py"
       for pid in $stale; do
@@ -475,9 +529,9 @@ def stop_existing_runner_process_group(sandbox) -> None:
     rm -f "$pidfile" {shlex.quote(RUNNER_EXITCODE_FILE)}
     exit 0
     """
-    r = sandbox.process.exec("bash -lc " + shlex.quote(script), timeout=15)
-    if r.exit_code not in (0, None):
-        raise RuntimeError(f"failed to stop existing runner (exit {r.exit_code}); " f"output:\n{r.result or '<empty>'}")
+    r = sandbox.exec("bash -lc " + shlex.quote(script), timeout=15)
+    if r.exit_code != 0:
+        raise RuntimeError(f"failed to stop existing runner (exit {r.exit_code}); " f"output:\n{r.output or '<empty>'}")
 
 
 def _runner_start_failure(sandbox, message: str) -> RuntimeError:
@@ -509,13 +563,13 @@ def _runner_replace_grace_seconds(value: float | None) -> float:
 
 
 def _clear_stale_runner_files(sandbox) -> None:
-    r = sandbox.process.exec(
+    r = sandbox.exec(
         f"rm -f {shlex.quote(RUNNER_PIDFILE)} {shlex.quote(RUNNER_EXITCODE_FILE)}",
         timeout=10,
     )
-    if r.exit_code not in (0, None):
+    if r.exit_code != 0:
         raise RuntimeError(
-            f"failed to clear stale runner files (exit {r.exit_code}); " f"output:\n{r.result or '<empty>'}"
+            f"failed to clear stale runner files (exit {r.exit_code}); " f"output:\n{r.output or '<empty>'}"
         )
 
 
@@ -593,7 +647,7 @@ def start_runner(
         "SESSION_ID": session_id,
     }
     runner_wrapper = f"""
-      python3.12 /home/daytona/sandbox_runner.py
+      python3.12 {shlex.quote(RUNNER_SCRIPT)}
       code=$?
       printf '%s\\n' "$code" > {shlex.quote(RUNNER_EXITCODE_FILE)}
       exit "$code"
@@ -614,15 +668,15 @@ def start_runner(
     # force-stop the leftover work item to keep the queue clean.
     merge_labels(sandbox, **{WORK_ID_LABEL: work_id})
     launched_at = time.monotonic()
-    r = sandbox.process.exec("bash -lc " + shlex.quote(script), env=env, timeout=15)
-    if r.exit_code not in (0, None):
-        raise RuntimeError(f"sandbox runner launch failed (exit {r.exit_code}); " f"output:\n{r.result or '<empty>'}")
+    r = sandbox.exec("bash -lc " + shlex.quote(script), env=env, timeout=15)
+    if r.exit_code != 0:
+        raise RuntimeError(f"sandbox runner launch failed (exit {r.exit_code}); " f"output:\n{r.output or '<empty>'}")
     try:
-        launched_pid = int((r.result or "").strip().splitlines()[-1])
+        launched_pid = int((r.stdout or "").strip().splitlines()[-1])
     except (IndexError, ValueError) as e:
         raise _runner_start_failure(
             sandbox,
-            f"sandbox runner launch did not report a valid pid: {r.result!r}",
+            f"sandbox runner launch did not report a valid pid: {r.output!r}",
         ) from e
     print(
         f"[runner] launched work={work_id} pid={launched_pid} " f"launch={time.monotonic() - launched_at:.2f}s",
@@ -682,6 +736,6 @@ def prepare_and_start_runner(
 
 def fetch_runner_log(sandbox) -> str:
     try:
-        return sandbox.fs.download_file(RUNNER_LOG).decode(errors="replace")
+        return sandbox.fs.read_bytes(RUNNER_LOG).decode(errors="replace")
     except Exception as e:
         return f"(could not fetch {RUNNER_LOG}: {type(e).__name__}: {e})"
