@@ -23,13 +23,14 @@ Run it with: uvicorn webhook_managed:app --host 0.0.0.0 --port 8000
 Extra dependencies: fastapi, uvicorn, openai
 """
 
+import asyncio
 import hashlib
 import json
 import os
 import shlex
 
 from daytona import AsyncDaytona
-from daytona.v2 import ImageBuilder
+from daytona.v2 import DISABLED, ImageBuilder
 from daytona.v2.errors import SandboxTerminalStateError
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request, Response
@@ -42,6 +43,10 @@ EXEC_SERVER = "codex-exec-server"
 # A running sandbox is stopped (not deleted) this long after each start, so a
 # missed idle webhook cannot keep it running; the next turn starts it again.
 SANDBOX_RUN_SECONDS = 3600
+# How long the executor must stay up after launch before the delivery succeeds.
+EXECUTOR_STARTUP_SECONDS = 5
+# flock's exit code when another executor already holds the lock.
+EXECUTOR_RUNNING_EXIT_CODE = 75
 
 app = FastAPI()
 
@@ -77,14 +82,14 @@ async def connect_worker(
     else:
         options = {
             "name": name,
-            # Only the restricted executor key enters the sandbox.
-            "env": {"CODEX_API_KEY": os.environ["OPENAI_EXECUTOR_API_KEY"]},
             "labels": {"agents-api-session-id": session_id},
             # Persistent, so a stopped sandbox keeps its filesystem for the next turn.
             "persistent": True,
+            # No idle timeout (not even a project default): idle webhooks decide.
             "lifecycle_policy": {
                 "timeout_seconds": SANDBOX_RUN_SECONDS,
                 "on_timeout": "stop",
+                "idle_expiry_seconds": DISABLED,
             },
         }
         try:
@@ -111,6 +116,8 @@ async def connect_worker(
         [
             "flock",
             "--nonblock",
+            "--conflict-exit-code",
+            str(EXECUTOR_RUNNING_EXIT_CODE),
             "/tmp/codex-exec-server.lock",
             "codex",
             "exec-server",
@@ -120,7 +127,23 @@ async def connect_worker(
             environment_id,
         ]
     )
-    await sandbox.process.start(f"exec {command}", name=EXEC_SERVER, cwd=WORKSPACE)
+    # Only the restricted executor key enters the sandbox, and only in this
+    # process's environment.
+    executor = await sandbox.process.start(
+        f"exec {command}",
+        name=EXEC_SERVER,
+        cwd=WORKSPACE,
+        env={"CODEX_API_KEY": os.environ["OPENAI_EXECUTOR_API_KEY"]},
+        keep_logs="until_cleanup",
+    )
+    # An executor that exits right away (for example a key without the connect
+    # permission) fails the delivery, so OpenAI retries it; the flock conflict
+    # code means an executor is already running, which is fine.
+    await asyncio.sleep(EXECUTOR_STARTUP_SECONDS)
+    info = await executor.get()
+    if info.state == "terminal" and info.exit_code != EXECUTOR_RUNNING_EXIT_CODE:
+        output = "".join(frame.data for frame in (await executor.logs()).items)
+        raise RuntimeError(f"codex exec-server exited:\n{output}")
 
 
 async def delete_worker(daytona: AsyncDaytona, session_id: str) -> None:

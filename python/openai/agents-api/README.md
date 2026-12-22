@@ -31,7 +31,7 @@ The Agents API uses two OpenAI keys so the credential exposed to sandbox code is
 
 Create the application key from the [OpenAI Developer Platform](https://platform.openai.com/api-keys) and the executor key on the [Agents tab](https://platform.openai.com/agents?tab=environments&environment_view=keys), both for the same organization, project, and user or service account that owns the session. Copy `.env.example` to `.env` and fill in the values.
 
-> Note: the application key needs `api.agents.write` for session operations and `api.responses.write` for model inference. The executor key needs `api.agents.environments.connect`: an application key without it makes `codex exec-server` exit with `403 Forbidden: missing required scope api.agents.environments.connect`, and `application_managed.py` reports that output and cleans up.
+> Note: the application key needs `api.agents.write` for session operations and `api.responses.write` for model inference. The executor key needs `api.agents.environments.connect`: an executor key without it makes `codex exec-server` exit with `403 Forbidden: missing required scope api.agents.environments.connect`, and `application_managed.py` reports that output and cleans up.
 
 ## Getting Started
 
@@ -60,7 +60,7 @@ pip install fastapi uvicorn
 python application_managed.py
 ```
 
-The program creates a session, starts a Daytona sandbox running the executor, submits a task, streams the agent's answer, and deletes the sandbox and session when done. The first run builds the sandbox image, which takes a few minutes; later runs reuse the build.
+The program creates a session, starts a Daytona sandbox running the executor, submits a task, streams the agent's answer, and deletes the sandbox and session when done. The first run builds the sandbox image, which takes a few minutes; later runs can reuse the cached build.
 
 ### Files
 
@@ -71,18 +71,18 @@ The program creates a session, starts a Daytona sandbox running the executor, su
 ## How It Works
 
 1. **Create the session.** `client.beta.agents.sessions.create(...)` with `environment.type = "self_hosted"` returns an environment ID and a session-specific `remote_url`.
-2. **Start the sandbox.** `daytona.v2.create_from_build(...)` creates a sandbox from a Debian image with Node.js and the Codex CLI, declared in code with `ImageBuilder`. The sandbox runs as `root`, and the workspace is `/root/workspace`. The restricted executor key is injected as `CODEX_API_KEY`; the local `brief.txt` is uploaded into the workspace.
-3. **Launch the executor.** `codex exec-server --remote <remote_url> --environment-id <id>` runs as a background process (`sandbox.process.start`). It dials out to OpenAI (HTTPS to `api.openai.com`, WebSocket to `codex-cloud-environments.chatgpt.com`) and registers as the environment. If it exits within five seconds, for example because the executor key lacks its permission, the program raises with the executor's output instead of waiting for a connection that never comes.
+2. **Start the sandbox.** `daytona.v2.create_from_build(...)` creates a sandbox from a Debian image with Node.js and the Codex CLI, declared in code with `ImageBuilder`. The sandbox runs as `root`, and the workspace is `/root/workspace`. The local `brief.txt` is uploaded into the workspace.
+3. **Launch the executor.** `codex exec-server --remote <remote_url> --environment-id <id>` runs as a background process (`sandbox.process.start`), with the restricted executor key as `CODEX_API_KEY` in that process's environment only. It dials out to OpenAI (HTTPS to `api.openai.com`, WebSocket to `codex-cloud-environments.chatgpt.com`) and registers as the environment. If it exits within five seconds, for example because the executor key lacks its permission, the program raises with the executor's output instead of waiting for a connection that never comes.
 4. **Send input and stream.** The turn waits for the environment to connect (reported by `agent.session.environment.connected`), then the agent reads the brief and streams its plan back.
 5. **Clean up.** The session and sandbox are deleted in a `finally` block.
 
 ### Sandbox lifetime
 
-The sandbox has a [lifecycle policy](https://www.daytona.com/docs/lifecycle) with a one-hour lifetime and no idle timeout. The executor's connection to OpenAI is an outbound, long-lived WebSocket that looks idle while the agent thinks, so an idle timeout could delete the sandbox mid-turn; the lifetime counts from the start whatever the sandbox does, and deletes it even if a run is interrupted before its `finally` block. Raise `SANDBOX_LIFETIME_SECONDS` (up to 24 hours) for longer runs. To release compute between turns instead, see the webhook-managed pattern below.
+The sandbox has a [lifecycle policy](https://www.daytona.com/docs/lifecycle) with a one-hour lifetime and no idle timeout (it also opts out of any project idle default). The executor's connection to OpenAI is an outbound, long-lived WebSocket that looks idle while the agent thinks, so an idle timeout could delete the sandbox mid-turn; the lifetime counts from the start whatever the sandbox does, and deletes it even if a run is interrupted before its `finally` block. Raise `SANDBOX_LIFETIME_SECONDS` (up to 24 hours) for longer runs. To release compute between turns instead, see the webhook-managed pattern below.
 
 ### Faster connect with a named image
 
-`create_from_build` builds the image on first use and reuses that build while the declaration is unchanged, which keeps this example self-contained. For regular use, build it once as a named [Daytona image](https://www.daytona.com/docs/images) (`daytona.v2.images.build(build_image(), name=...)`) and create sandboxes from that name.
+`create_from_build` builds the image on first use and can reuse a cached build while the declaration is unchanged, which keeps this example self-contained. For regular use, build it once as a named [Daytona image](https://www.daytona.com/docs/images) (`daytona.v2.images.build(build_image(), name=...)`) and create sandboxes from that name.
 
 ## Application-managed vs webhook-managed
 
@@ -90,7 +90,7 @@ This example is **application-managed**: one process owns the whole session and 
 
 For long-running or many-session workloads, use the **webhook-managed** pattern: stop the sandbox when the session goes idle to save compute, and start or reconnect it on the next turn. When new input arrives for a disconnected environment, OpenAI emits an `agent.session.action_required` (`environment_connection`) webhook; a handler starts or resumes the sandbox and relaunches the executor with the same environment ID and remote URL. The handler creates persistent sandboxes (`persistent=True`), so Daytona's stop/start preserves the sandbox filesystem across turns.
 
-`webhook_managed.py` in this directory implements the core of that handler — `connect_worker(...)` (find the session's sandbox by name or create it, start it if it is stopped, then relaunch the executor), `stop_worker(...)` (stop the sandbox on `agent.session.idle` to release compute), and `delete_worker(...)` — so you can wire it into your own webhook endpoint. A running sandbox is also stopped an hour after each start, in case an idle webhook is missed; the next turn starts it again. A stopped sandbox is kept until `delete_worker(...)` runs (on `agent.session.failed`), so delete the sandboxes of sessions you end yourself. It subscribes to `agent.session.action_required`, `agent.session.idle`, and `agent.session.failed`. See OpenAI's [Daytona provider guide](https://developers.openai.com/api/docs/guides/agents-api/environments/providers/daytona) and [environment lifecycle](https://developers.openai.com/api/docs/guides/agents-api/environments/lifecycle) for the full webhook-managed flow.
+`webhook_managed.py` in this directory implements the core of that handler — `connect_worker(...)` (find the session's sandbox by name or create it, start it if it is stopped, then relaunch the executor and fail the delivery if the executor exits right away), `stop_worker(...)` (stop the sandbox on `agent.session.idle` to release compute), and `delete_worker(...)` — so you can wire it into your own webhook endpoint. A running sandbox is also stopped an hour after each start, in case an idle webhook is missed; the next turn starts it again. A stopped sandbox is kept until `delete_worker(...)` runs (on `agent.session.failed`), so delete the sandboxes of sessions you end yourself. It subscribes to `agent.session.action_required`, `agent.session.idle`, and `agent.session.failed`. See OpenAI's [Daytona provider guide](https://developers.openai.com/api/docs/guides/agents-api/environments/providers/daytona) and [environment lifecycle](https://developers.openai.com/api/docs/guides/agents-api/environments/lifecycle) for the full webhook-managed flow.
 
 ## A note on Daytona Secrets
 

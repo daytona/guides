@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 from daytona import Daytona
-from daytona.v2 import ImageBuilder, Sandbox
+from daytona.v2 import DISABLED, ImageBuilder, Sandbox
 from dotenv import load_dotenv
 from openai import OpenAI
 
@@ -44,20 +44,19 @@ def start_sandbox(
     remote_url: str,
 ) -> Sandbox:
     """Create a sandbox, seed the workspace, and start the executor inside it."""
-    # The first run builds the image (a few minutes); later runs reuse the build.
+    # The first run builds the image (a few minutes); later runs can reuse the
+    # cached build.
     sandbox = daytona.v2.create_from_build(
         build_image(),
-        # Only the restricted executor key enters the sandbox. Agent-generated
-        # code can read it, so it is a restricted environment key that can only
-        # connect environments. The application key never leaves your machine.
-        env={"CODEX_API_KEY": executor_api_key},
         labels={"agents-api-environment-id": environment_id},
-        # A lifetime that counts from the start, whatever the sandbox does: the
-        # executor's quiet, outbound WebSocket cannot get it deleted mid-turn, and
-        # an interrupted run cannot leave it running.
+        # A lifetime that counts from the start, whatever the sandbox does, and no
+        # idle timeout (not even a project default): the executor's quiet, outbound
+        # WebSocket cannot get it deleted mid-turn, and an interrupted run cannot
+        # leave it running.
         lifecycle_policy={
             "timeout_seconds": SANDBOX_LIFETIME_SECONDS,
             "on_timeout": "delete",
+            "idle_expiry_seconds": DISABLED,
         },
     )
 
@@ -79,11 +78,16 @@ def start_sandbox(
                 environment_id,
             ]
         )
-        # A background process: it keeps running after this call returns.
+        # A background process: it keeps running after this call returns. Only
+        # the restricted executor key enters the sandbox, and only in this
+        # process's environment. Agent-generated code can still read it, so it is
+        # a restricted environment key that can only connect environments. The
+        # application key never leaves your machine.
         executor = sandbox.process.start(
             f"exec {command}",
             name=EXEC_SERVER,
             cwd=WORKSPACE,
+            env={"CODEX_API_KEY": executor_api_key},
             keep_logs="until_cleanup",
         )
         # If the executor exits right away, for example because the executor key
