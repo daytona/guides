@@ -2,9 +2,12 @@
 
 ## Overview
 
-This example demonstrates how to build a data analysis tool using [OpenAI's API](https://platform.openai.com/) and [Daytona](https://daytona.io) sandboxes. The script executes Python code in an isolated environment to analyze cafe sales data, enabling automated data analysis workflows with natural language prompts.
+This example demonstrates how to build a data analysis tool using [OpenAI's API](https://platform.openai.com/) and [Daytona](https://www.daytona.com) sandboxes. The script executes Python code in an isolated environment to analyze cafe sales data, enabling automated data analysis workflows with natural language prompts.
 
 In this example, the agent analyzes a cafe sales dataset to find the three highest revenue products for January and visualizes the results in a bar chart.
+
+> [!NOTE]
+> This example uses the Daytona v2 API (`daytona.v2`). The previous version, built on the v0 API, is available [here](https://github.com/daytona/guides/tree/f8e258c25bb30a223f9e431663bdb45c522804dd/typescript/ai-data-analyst).
 
 ## Features
 
@@ -22,10 +25,12 @@ In this example, the agent analyzes a cafe sales dataset to find the three highe
 
 To run this example, you need to set the following environment variables:
 
-- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
+- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.com/dashboard/keys)
 - `OPENAI_API_KEY`: Required for OpenAI API access. Get it from [OpenAI Platform](https://platform.openai.com/api-keys)
 
-Create a `.env` file in the project directory with these variables.
+Copy `.env.example` to `.env` in the project directory and fill in these variables.
+
+The OpenAI calls run on your machine, so the OpenAI key stays there: the sandbox only receives the dataset and the generated code.
 
 ## Getting Started
 
@@ -45,11 +50,13 @@ Create a `.env` file in the project directory with these variables.
 
 ## How It Works
 
-1. An LLM call generates Python code based on the data format and prompt
-2. A new Daytona sandbox is created, containing the data file
-3. The Python code is executed in the sandbox
-4. Any generated charts are saved as PNG files
-5. A second LLM call summarizes the code execution results
+1. A new Daytona sandbox is created from a Python 3.12 image with `ipykernel`, `pandas`, `numpy`, and `matplotlib`, defined in code with `ImageBuilder`. The first run builds the image (under a minute); later runs reuse it. A `lifecyclePolicy` deletes the sandbox after one hour even if the script never reaches its cleanup
+2. The data file is uploaded to the home directory of the sandbox user (`/root`)
+3. An LLM call generates Python code based on the data format and prompt
+4. The Python code is executed in the sandbox with `sandbox.runCode()`
+5. The charts the code displays are returned as PNG images and saved as `chart-<n>.png` files
+6. A second LLM call summarizes the code execution results (the output, or the error if the code failed)
+7. The sandbox is deleted
 
 ## Configuration
 
@@ -69,9 +76,9 @@ The example uses `cafe_sales_data.csv`. To use your own dataset, replace this fi
 
 By default, the example uses the following models, as specified in `index.ts`:
 
-```python
-const CODING_MODEL = "gpt-5.1"
-const SUMMARY_MODEL = "gpt-4o"
+```typescript
+const CODING_MODEL = 'gpt-5.1'
+const SUMMARY_MODEL = 'gpt-4o'
 ```
 
 The coding model is used for high accuracy code generation, and the summary model is used for fast summarization.
@@ -103,4 +110,4 @@ See the main project LICENSE file for details.
 ## References
 
 - [OpenAI API Documentation](https://platform.openai.com/docs/api-reference)
-- [Daytona Documentation](https://www.daytona.io/docs)
+- [Daytona Documentation](https://www.daytona.com/docs)
