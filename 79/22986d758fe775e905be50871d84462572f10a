@@ -1,0 +1,29 @@
+typescript/anthropic/multi-agent-claude-sdk/package.json
+  s_3bfd1f7703d705::t_0ded20c8a83cdb 24
+typescript/anthropic/multi-agent-claude-sdk/README.md
+  s_3bfd1f7703d705::t_1ef312546aaa52 12-14,22,33,35,41-88,110-111,120,128-132,168,172,199-200,208-210,242
+typescript/anthropic/multi-agent-claude-sdk/package-lock.json
+  s_3bfd1f7703d705::t_7f883282ddc7e5 13,385-387,394-396,403-405,408-412,415-420,423,431,434,440,449-451,1070-1072,1075-1076,1086-1088,1101-1103,1106-1110,1119-1122,1125,1135-1138,1141-1143,1152-1155,1158-1159,1270-1272,1275,1286-1288
+typescript/anthropic/multi-agent-claude-sdk/src/coding_agent.py
+  s_3bfd1f7703d705::t_157c6b3cf1df76 4-6,9,20,25-26,29-32,50-51,60-81
+typescript/anthropic/multi-agent-claude-sdk/.env.example
+  s_3bfd1f7703d705::t_4e05217a88e86b 2,5,8
+typescript/anthropic/multi-agent-claude-sdk/src/index.ts
+  s_3bfd1f7703d705::t_fb6f8d075d9d1a 7,16-18,24-49,55-60,64,119,136,139-142,144-148,185-200,202-203,205-206,209-212,215-217,220-223,225,228-234,236,240,244-246,257,260-261,263-267
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7922986d758fe775e905be50871d84462572f10a",
+  "prompts": {},
+  "sessions": {
+    "s_3bfd1f7703d705": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d6203be1bffeUJtGYxoloSbo8S",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
