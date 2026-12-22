@@ -23,7 +23,8 @@ export class Server {
       `Use the ${home} directory instead of /workspace for file operations.`,
       `When running services on localhost, they will be accessible as: ${previewUrlPattern}`,
       'Run services on a port between 3000 and 9999.',
-      'Bind services to 0.0.0.0, not localhost or 127.0.0.1; for Vite dev servers also set server.allowedHosts: true.',
+      'Bind services to 0.0.0.0, not localhost or 127.0.0.1.',
+      'For Vite dev servers, add server: { host: "0.0.0.0", allowedHosts: true } to the existing vite.config.* file, keeping its imports, plugins and other options, and create one only if none exists.',
       'When starting a server, always give the user the preview URL to access it.',
       'When starting a server, start it in the background with setsid nohup <command> > <log file> 2>&1 & so the command does not block further instructions.',
       'Before you finish, wait until each service you started responds on its port.',
@@ -47,10 +48,13 @@ export class Server {
       env: { OPENCODE_CONFIG_CONTENT: opencodeConfig },
     })
 
-    // Resolve ready when stdout contains the server listening line
+    // Resolve ready when stdout contains the server listening line (which can span log frames)
     const ready = (async () => {
+      let tail = ''
       for await (const event of server.streamLogs()) {
-        if (event.type === 'log' && event.frame.data.includes(SERVER_READY_LINE)) return
+        if (event.type !== 'log') continue
+        tail = (tail + event.frame.data).slice(-(SERVER_READY_LINE.length + 4096))
+        if (tail.includes(SERVER_READY_LINE)) return
       }
       throw new Error('The OpenCode server exited before it was ready')
     })()
