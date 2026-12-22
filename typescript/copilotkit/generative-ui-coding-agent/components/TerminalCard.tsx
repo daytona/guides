@@ -9,8 +9,7 @@ type Props = {
   stdout?: string
   exitCode?: number
   background?: boolean
-  sessionId?: string
-  cmdId?: string
+  processId?: string
 }
 
 export function TerminalCard({
@@ -19,8 +18,7 @@ export function TerminalCard({
   stdout,
   exitCode,
   background,
-  sessionId,
-  cmdId,
+  processId,
 }: Props) {
   const [open, setOpen] = useState(false)
   const pending = status !== 'complete'
@@ -88,8 +86,7 @@ export function TerminalCard({
           rows={[
             ['exitCode', typeof exitCode === 'number' ? String(exitCode) : undefined],
             ['background', background ? 'true' : 'false'],
-            ['sessionId', sessionId],
-            ['cmdId', cmdId],
+            ['processId', processId],
             ['stdout bytes', stdout ? String(stdout.length) : '0'],
           ]}
         />

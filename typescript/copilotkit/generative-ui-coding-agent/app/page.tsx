@@ -25,6 +25,7 @@ function parseResult<T>(result: unknown): T | undefined {
 }
 
 const createSandboxParams = z.object({
+  secrets: z.array(z.object({ name: z.string(), env: z.string() })).optional(),
   envVars: z.record(z.string()).optional(),
   labels: z.record(z.string()).optional(),
   autoStopInterval: z.number().optional(),
@@ -77,14 +78,13 @@ const getPreviewUrlParams = z.object({
   port: z.number(),
 })
 
-type CreateSandboxResult = { sandboxId: string }
+type CreateSandboxResult = { sandboxId?: string; home?: string; error?: string }
 type RunCommandResult = {
   exitCode?: number
   stdout?: string
   command?: string
   background?: boolean
-  sessionId?: string
-  cmdId?: string
+  processId?: string
 }
 type WriteFileResult = { path: string; bytesWritten: number }
 type ReadFileResult = { path: string; content: string; bytes: number }
@@ -116,9 +116,10 @@ type GetFileDetailsResult = {
 type StartWebServerResult = {
   sandboxId: string
   port: number
-  url: string
-  sessionId?: string
-  cmdId?: string
+  url?: string
+  error?: string
+  output?: string
+  processId?: string
   command?: string
 }
 type GetPreviewUrlResult = { url: string; port: number }
@@ -133,6 +134,9 @@ export default function Page() {
         <SandboxCard
           status={status}
           sandboxId={r?.sandboxId}
+          home={r?.home}
+          error={r?.error}
+          secrets={parameters?.secrets}
           envVars={
             parameters?.envVars
               ? Object.fromEntries(
@@ -159,8 +163,7 @@ export default function Page() {
           background={parameters?.background || r?.background}
           stdout={r?.stdout}
           exitCode={r?.exitCode}
-          sessionId={r?.sessionId}
-          cmdId={r?.cmdId}
+          processId={r?.processId}
         />
       )
     },
@@ -284,7 +287,7 @@ export default function Page() {
     parameters: startWebServerParams,
     render: ({ status, parameters, result }) => {
       const r = parseResult<StartWebServerResult>(result)
-      return <PreviewCard status={status} url={r?.url} port={parameters?.port} />
+      return <PreviewCard status={status} url={r?.url} port={parameters?.port} error={r?.error} />
     },
   })
 
