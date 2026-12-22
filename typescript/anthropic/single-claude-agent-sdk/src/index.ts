@@ -4,7 +4,7 @@
  */
 
 import { Daytona } from '@daytona/sdk'
-import { Sandbox, OutputMessage, ExecutionResult } from '@daytona/sdk/v0'
+import type { ProcessHandle, Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
 import * as readline from 'readline'
 
@@ -12,20 +12,50 @@ import * as readline from 'readline'
 dotenv.config()
 import { renderMarkdown } from './utils'
 
-type InterpreterContext = Awaited<ReturnType<Sandbox['codeInterpreter']['createContext']>>
-type ExecuteResponse = Awaited<ReturnType<Sandbox['process']['executeCommand']>>
+// Printed by the sandbox agent (src/coding_agent.py) when it is ready for the next prompt
+const TURN_END_MARKER = '__AGENT_TURN_END__'
 
-async function processPrompt(prompt: string, sandbox: Sandbox, ctx: InterpreterContext): Promise<void> {
+// Stream the agent's output until it finishes the current turn
+async function streamTurn(agent: ProcessHandle, cursor?: string): Promise<string> {
+  let pending = ''
+  for await (const event of agent.streamLogs(cursor ? { cursor } : {})) {
+    if (event.type !== 'log') continue
+    if (event.frame.channel === 'stderr') {
+      process.stdout.write(renderMarkdown(event.frame.data))
+      continue
+    }
+    pending += event.frame.data
+    let newline: number
+    while ((newline = pending.indexOf('\n')) !== -1) {
+      const line = pending.slice(0, newline)
+      pending = pending.slice(newline + 1)
+      // Resume the next turn's stream after this frame
+      if (line === TURN_END_MARKER) return event.cursor
+      process.stdout.write(renderMarkdown(line) + '\n')
+    }
+  }
+  throw new Error('The agent process exited')
+}
+
+async function processPrompt(
+  prompt: string,
+  sandbox: Sandbox,
+  agent: ProcessHandle,
+  cursor: string,
+): Promise<string> {
   console.log('Thinking...')
 
-  const result = await sandbox.codeInterpreter.runCode(`coding_agent.run_query_sync(os.environ.get('PROMPT', ''))`, {
-    context: ctx,
-    envs: { PROMPT: prompt },
-    onStdout: (msg: OutputMessage) => process.stdout.write(renderMarkdown(msg.output)),
-    onStderr: (msg: OutputMessage) => process.stdout.write(renderMarkdown(msg.output)),
-  })
+  // Send the prompt to the agent as one JSON-encoded line
+  await agent.writeStdin(JSON.stringify(prompt) + '\n')
+  const nextCursor = await streamTurn(agent, cursor)
 
-  if (result.error) console.error('Execution error:', result.error.value)
+  // Make the web services the agent started reachable through their preview URLs
+  // (private: the browser asks you to sign in to Daytona)
+  const { items: listeningPorts } = await sandbox.ports.list()
+  for (const port of listeningPorts) {
+    if (port === 80 || (port >= 3000 && port <= 9999)) await sandbox.ports.expose(port)
+  }
+  return nextCursor
 }
 
 async function main() {
@@ -49,9 +79,11 @@ async function main() {
   const daytona = new Daytona({ apiKey })
 
   let sandbox: Sandbox | undefined
+  let exiting = false
 
   // Reusable cleanup handler to delete the sandbox on exit
   const cleanup = async () => {
+    exiting = true
     try {
       console.log('\nCleaning up...')
       if (sandbox) await sandbox.delete()
@@ -63,15 +95,16 @@ async function main() {
   }
 
   try {
-    // Create a new Daytona sandbox
-    // The sandbox language is irrelevant since we will use the code interpreter SDK
+    // Create a new Daytona sandbox from the default image, which has Python 3.12 and pip
     console.log('Creating sandbox...')
-    sandbox = await daytona.v0.create({
-      // Claude Code is memory intensive, so we use a medium snapshot
-      snapshot: 'daytona-medium', // This snapshot has 4GiB RAM and 2 vCPUs
-      envVars: {
+    sandbox = await daytona.v2.create({
+      env: {
         ANTHROPIC_API_KEY: process.env.SANDBOX_ANTHROPIC_API_KEY,
       },
+      // Claude Code is memory intensive, so we reserve 4 GiB of memory and 1 core (2 vCPUs)
+      resources: { cpu: 1, memoryMib: 4096 },
+      // Delete the sandbox after one hour, even if the cleanup handler never runs
+      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
     })
 
     // Register cleanup handler on process exit
@@ -79,25 +112,23 @@ async function main() {
 
     // Install the Claude Agent SDK
     console.log('Installing Agent SDK...')
-    await sandbox.process
-      .executeCommand('python3 -m pip install claude-agent-sdk==0.1.19')
-      .then((r: ExecuteResponse) => {
-        if (r.exitCode) throw new Error('Error installing Agent SDK: ' + r.result)
-      })
+    const install = await sandbox.exec('python3 -m pip install claude-agent-sdk==0.2.200', {
+      executionTimeoutSeconds: 300,
+    })
+    if (install.exitCode !== 0) throw new Error('Error installing Agent SDK: ' + install.stderr)
 
-    // Initialize the code interpreter and upload the coding agent script
+    // Upload the coding agent script and start it as a background process
     console.log('Initializing Agent SDK...')
-    const ctx = await sandbox.codeInterpreter.createContext()
     await sandbox.fs.uploadFile('src/coding_agent.py', '/tmp/coding_agent.py')
-    const previewLink = await sandbox.getPreviewLink(80)
-    await sandbox.codeInterpreter
-      .runCode(`import os, coding_agent;`, {
-        context: ctx,
-        envs: { PREVIEW_URL: previewLink.url },
-      })
-      .then((r: ExecutionResult) => {
-        if (r.error) throw new Error('Error initializing Agent SDK: ' + r.error.value)
-      })
+    const previewLink = await sandbox.ports.previewLink(80)
+    // Resolve the home directory of the sandbox user (root: /root)
+    const home = (await sandbox.exec('printf %s "$HOME"')).stdout
+    const agent = await sandbox.process.start('python3 -u /tmp/coding_agent.py', {
+      cwd: home,
+      env: { PREVIEW_URL: previewLink.url },
+      stdin: 'open',
+    })
+    let cursor = await streamTurn(agent)
 
     // Set up readline interface for user input
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
@@ -110,9 +141,11 @@ async function main() {
     while (true) {
       const prompt = await new Promise<string>((resolve) => rl.question('User: ', resolve))
       if (!prompt.trim()) continue
-      await processPrompt(prompt, sandbox, ctx)
+      cursor = await processPrompt(prompt, sandbox, agent, cursor)
     }
   } catch (error) {
+    // Deleting the sandbox in the cleanup handler ends a running turn's stream
+    if (exiting) return
     console.error(error)
     if (sandbox) await sandbox.delete()
     process.exit(1)
