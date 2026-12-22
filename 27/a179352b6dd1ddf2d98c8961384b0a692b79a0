@@ -1,0 +1,19 @@
+typescript/opencode/opencode-sdk/src/server.ts
+  s_3bfd1f7703d705::t_cae930d5b054c1 26-27,51,53,55-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "27a179352b6dd1ddf2d98c8961384b0a692b79a0",
+  "prompts": {},
+  "sessions": {
+    "s_3bfd1f7703d705": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d6203be1bffeUJtGYxoloSbo8S",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
