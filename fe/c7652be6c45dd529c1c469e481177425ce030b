@@ -1,0 +1,21 @@
+python/google-adk/code-generator-agent/.env.example
+  s_96014439901506::t_faa5168843215a 1
+python/google-adk/code-generator-agent/README.md
+  s_96014439901506::t_89c08e335539ef 5,9-11,22,31,36-37,42,50,57,69-74,83,86,129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fec7652be6c45dd529c1c469e481177425ce030b",
+  "prompts": {},
+  "sessions": {
+    "s_96014439901506": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d62039f10ffe5XKxXbDbvKlv0O",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
