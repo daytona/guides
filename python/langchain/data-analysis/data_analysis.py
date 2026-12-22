@@ -6,36 +6,40 @@
 import base64
 import os
 
+from daytona.v2 import InterpreterResult
 from dotenv import load_dotenv
-from langchain.agents import create_agent  # pylint: disable=import-error
-from langchain.chat_models import init_chat_model  # pylint: disable=import-error
-
-# pylint: disable=import-error
+from langchain.agents import create_agent
+from langchain.chat_models import init_chat_model
 from langchain_daytona_data_analysis import DaytonaDataAnalysisTool
-
-from daytona.v0 import ExecutionArtifacts
 
 load_dotenv()
 
 # "provider:model" string, e.g. "fireworks:accounts/fireworks/models/kimi-k2p6".
 # See the README for supported providers and their API keys.
-MODEL = os.environ.get("MODEL", "anthropic:claude-sonnet-4-5-20250929")
+MODEL = os.environ.get("MODEL", "anthropic:claude-sonnet-4-6")
 
-model = init_chat_model(MODEL, temperature=0, max_retries=2)
+model = init_chat_model(MODEL, max_retries=2)
 
 
-def process_data_analysis_result(result: ExecutionArtifacts):
-    # Print the standard output from code execution
-    print("Result stdout", result.stdout)
+def process_data_analysis_result(result: InterpreterResult):
+    # Charts are rich outputs with a base64-encoded PNG under "image/png"
     result_idx = 0
-    for chart in result.charts:
-        if chart.png:
-            # Save the png to a file
-            # The png is in base64 format.
+    for output in result.results:
+        if "image/png" in output.data:
             with open(f"chart-{result_idx}.png", "wb") as f:
-                f.write(base64.b64decode(chart.png))
+                f.write(base64.b64decode(output.data["image/png"]))
             print(f"Chart saved to chart-{result_idx}.png")
             result_idx += 1
+
+
+def print_message(message):
+    if message.type == "tool":
+        print(f"\n[Sandbox output]\n{message.text}")
+        return
+    if message.text:
+        print(f"\n[Agent]\n{message.text}")
+    for tool_call in message.tool_calls:
+        print(f"\n[Code]\n{tool_call['args']['data_analysis_python_code']}")
 
 
 def main():
@@ -56,20 +60,24 @@ def main():
                 ),
             )
 
-        agent = create_agent(model, tools=[data_analysis_tool], debug=True)
+        agent = create_agent(model, tools=[data_analysis_tool])
 
-        agent.invoke(
-            {
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": "Analyze how vehicles price varies by "
-                        "manufacturing year. Create a line chart showing "
-                        "average price per year.",
-                    }
-                ]
-            }
-        )
+        request = {
+            "messages": [
+                {
+                    "role": "user",
+                    "content": "Analyze how vehicles price varies by "
+                    "manufacturing year. Create a line chart showing "
+                    "average price per year.",
+                }
+            ]
+        }
+        # Print each step as the agent takes it: its messages, the Python code it runs in
+        # the sandbox, and the output that code printed
+        for update in agent.stream(request, stream_mode="updates"):
+            for step in update.values():
+                for message in step["messages"]:
+                    print_message(message)
     finally:
         data_analysis_tool.close()
 
