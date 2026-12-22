@@ -60,7 +60,7 @@ async function main() {
 
     // Install OpenCode in the sandbox
     console.log('Installing OpenCode...')
-    const install = await sandbox.exec('npm i -g opencode-ai@1.1.1', { executionTimeoutSeconds: 300 })
+    const install = await sandbox.exec('npm i -g opencode-ai@1.19.6', { executionTimeoutSeconds: 300 })
     if (install.exitCode !== 0) throw new Error('Failed to install OpenCode: ' + install.stderr)
 
     // Create the URL pattern for Daytona preview links
