@@ -34,14 +34,14 @@ class ConsoleOutput:
             if block.error:
                 print(f"{prefix}Error: {block.error[:200]}")
 
-    def agent_spawn(self, _parent_id: str, child_id: str, task: str, depth: int) -> None:
+    def agent_spawn(self, parent_id: str, child_id: str, task: str, depth: int) -> None:
         """Display sub-agent spawn."""
         if not self.verbose:
             return
 
         prefix = "  " * depth
         truncated_task = task[:80] + "..." if len(task) > 80 else task
-        print(f"{prefix}Spawning sub-agent {child_id}: {truncated_task}")
+        print(f"{prefix}Agent {parent_id} spawning sub-agent {child_id}: {truncated_task}")
 
     def agent_complete(self, agent_id: str, depth: int, result: str | None) -> None:
         """Display agent completion."""

@@ -2,3 +2,6 @@ venv/
 __pycache__/
 *__pycache__/
 .env
+
+# Run results (viewer data)
+results/
