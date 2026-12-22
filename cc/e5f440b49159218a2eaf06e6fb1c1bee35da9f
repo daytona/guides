@@ -1,0 +1,27 @@
+typescript/openclaw/.env.example
+  s_3bfd1f7703d705::t_453ca174ed5720 1-2
+typescript/openclaw/README.md
+  s_3bfd1f7703d705::t_b0a9adf5294423 5-9,21,29,33,58-64,66,68,70,72,86-88,95-97,100-104,107-109,119,121,145,147,149,200
+typescript/openclaw/package.json
+  s_3bfd1f7703d705::t_3fd5d6714252a4 15
+typescript/openclaw/src/index.ts
+  s_3bfd1f7703d705::t_e53b04e42ed6a4 7-9,20,25-34,49,56,61-62,92,94-95,100-102,104,132-134,139-140,145-147,149,153-155,168-172,179-180,187-189,207-208,212,227-235,241,244,250
+typescript/openclaw/src/local-pairing-proxy.cjs
+  s_3bfd1f7703d705::t_e207e178237911 22-26,132-133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cce5f440b49159218a2eaf06e6fb1c1bee35da9f",
+  "prompts": {},
+  "sessions": {
+    "s_3bfd1f7703d705": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d6203be1bffeUJtGYxoloSbo8S",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
