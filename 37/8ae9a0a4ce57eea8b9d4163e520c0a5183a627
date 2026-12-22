@@ -1,0 +1,23 @@
+python/openai/agents-api/README.md
+  s_e555fee60a07e0::t_94b1124804a1c5 34,63,74-75,81,85,93
+python/openai/agents-api/application_managed.py
+  s_e555fee60a07e0::t_58448911f04885 16,47-48,52-55,59,81-85,90
+python/openai/agents-api/webhook_managed.py
+  s_e555fee60a07e0::t_1672ef8062af4a 26,33,46-49,88,92,119-120,130-146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "378ae9a0a4ce57eea8b9d4163e520c0a5183a627",
+  "prompts": {},
+  "sessions": {
+    "s_e555fee60a07e0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d62038abcffekRj60YT2S6x6Mq",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
