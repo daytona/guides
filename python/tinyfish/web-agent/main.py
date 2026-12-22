@@ -119,7 +119,7 @@ def main() -> None:
     tinyfish_api_key = os.environ.get("TINYFISH_API_KEY")
     if not tinyfish_api_key:
         print(
-            "Error: TINYFISH_API_KEY is required. Get one at https://agent.tinyfish.ai/api-keys?utm_source=daytona&utm_medium=partner&utm_campaign=daytona_guide",
+            "Error: TINYFISH_API_KEY is required. Get one at https://agent.tinyfish.ai/sign-up?utm_source=daytona&utm_medium=partner&utm_campaign=daytona_guide&redirect_url=/api-keys",
             file=sys.stderr,
         )
         sys.exit(1)
