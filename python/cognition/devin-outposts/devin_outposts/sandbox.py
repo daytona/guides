@@ -14,17 +14,14 @@ from typing import Any, Mapping
 from .config import Config
 
 try:
-    from daytona.v0 import DaytonaError, DaytonaNotFoundError
-except ImportError:
-    try:
-        from daytona.v0.exceptions import DaytonaError, DaytonaNotFoundError
-    except ImportError:
+    from daytona import DaytonaError, DaytonaNotFoundError
+except ImportError:  # pragma: no cover - exercised only in an uninstalled environment.
 
-        class DaytonaError(Exception):
-            pass
+    class DaytonaError(Exception):
+        pass
 
-        class DaytonaNotFoundError(DaytonaError):
-            pass
+    class DaytonaNotFoundError(DaytonaError):
+        pass
 
 
 LOGGER = logging.getLogger(__name__)

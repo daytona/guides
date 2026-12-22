@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import base64
-import json
 import tempfile
 import threading
 import unittest
@@ -13,7 +11,11 @@ from unittest.mock import patch
 from devin_outposts.queue import DevinQueue, QueueEntry
 from devin_outposts.config import Config
 from devin_outposts.orchestrator import Orchestrator
-from devin_outposts.worker import WorkerHandle, poll_worker_process, start_worker_process
+from devin_outposts.worker import (
+    UnsupportedPlatformError,
+    WorkerHandle,
+    start_worker_process,
+)
 from devin_outposts.queue_shapes import entry_platform
 from devin_outposts.sandbox import sandbox_name_for
 
@@ -51,24 +53,30 @@ class FakeSandbox:
         self.stopped: bool = False
         self.deleted: bool = False
 
+    def refresh_data(self) -> None:
+        pass
+
+    def wait(self, until: Any = "started", timeout: float = 60) -> "FakeSandbox":
+        return self
+
     def stop(self, timeout: int | None = None) -> None:
         self.stopped = True
         self.state = "stopped"
 
     def delete(self, timeout: int | None = None) -> None:
         self.deleted = True
-        self.state = "deleted"
+        self.state = "destroyed"
 
 
 class FakeDaytona:
+    """The parts of `Daytona().v2` the orchestrator uses for lookups."""
+
     def __init__(self, sandboxes: dict[str, FakeSandbox]) -> None:
         self.sandboxes: dict[str, FakeSandbox] = sandboxes
 
-    def get(self, name: str) -> FakeSandbox:
-        try:
-            return self.sandboxes[name]
-        except KeyError:
-            raise NotFoundError(name) from None
+    def find_by_name(self, name: str) -> tuple[FakeSandbox, ...]:
+        sandbox = self.sandboxes.get(name)
+        return (sandbox,) if sandbox is not None else ()
 
 
 def make_config(state_dir: Path) -> Config:
@@ -76,7 +84,7 @@ def make_config(state_dir: Path) -> Config:
         devin_outposts_token="outposts-secret",
         devin_api_url="https://example.test/api",
         outpost_id="outpost_env-outpost",
-        snapshot_name="snapshot-name",
+        image_name="image-name",
         max_concurrent_sessions=1,
         state_dir=state_dir,
         acceptor_id="acceptor-123",
@@ -98,7 +106,7 @@ class AbsentQueueEntryTests(unittest.TestCase):
         state_dir = self.enterContext(tempfile.TemporaryDirectory())
         daytona = FakeDaytona({sandbox_name_for(SESSION_ID): sandbox})
         orchestrator = Orchestrator(
-            make_config(Path(state_dir)), AbsentEntryQueue(), SimpleNamespace(v0=daytona)
+            make_config(Path(state_dir)), AbsentEntryQueue(), SimpleNamespace(v2=daytona)
         )
         orchestrator.stop_event = ImmediateEvent()
         return orchestrator
@@ -169,7 +177,7 @@ class PendingPollTests(unittest.TestCase):
         state_dir = self.enterContext(tempfile.TemporaryDirectory())
         queue = PendingListQueue(entry)
         orchestrator = Orchestrator(
-            make_config(Path(state_dir)), queue, SimpleNamespace(v0=FakeDaytona({}))
+            make_config(Path(state_dir)), queue, SimpleNamespace(v2=FakeDaytona({}))
         )
         orchestrator.stop_event = ImmediateEvent()
 
@@ -183,122 +191,80 @@ class PendingPollTests(unittest.TestCase):
 
 
 class FakeExecResponse:
-    def __init__(self, exit_code: int = 0, result: str = "") -> None:
+    def __init__(self, exit_code: int = 0, stdout: str = "") -> None:
         self.exit_code: int = exit_code
-        self.result: str = result
+        self.stdout: str = stdout
 
 
-class FakeWindowsProcess:
-    def __init__(self, owner: "FakeWindowsSandbox") -> None:
-        self.owner: FakeWindowsSandbox = owner
+class FakeLinuxSandbox:
+    """Records `sandbox.exec` calls; the launch command answers with a PID."""
 
-    def exec(self, command: str, timeout: int | None = None, env: Any = None) -> FakeExecResponse:
-        self.owner.commands.append(command)
-        decoded = ""
-        if "-EncodedCommand" in command:
-            decoded = base64.b64decode(command.rsplit(" ", 1)[1]).decode("utf-16le")
-            self.owner.decoded_commands.append(decoded)
-        if "Get-Process" in decoded:
-            # Answer the worker poll from the presence of the fake PID file.
-            alive = "C:/ProgramData/devin-outposts/sessions/devin-session-123/worker.pid" in self.owner.files
-            return FakeExecResponse(0, "running" if alive else "exited")
-        if "REMOTE_VERIFIED" in decoded:
-            return FakeExecResponse(0, "REMOTE_VERIFIED")
-        if "Start-Process" in decoded:
-            # The detached bootstrap "runs": the PID file appears.
-            self.owner.files["C:/ProgramData/devin-outposts/sessions/devin-session-123/worker.pid"] = b"4242\r\n"
-        return FakeExecResponse(0, "")
-
-
-class FakeWindowsFs:
-    def __init__(self, owner: "FakeWindowsSandbox") -> None:
-        self.owner: FakeWindowsSandbox = owner
-
-    def upload_file(self, content: bytes | str, path: str, timeout: int | None = None) -> None:
-        self.owner.uploads[path] = content if isinstance(content, bytes) else content.encode()
-
-    def download_file(self, path: str) -> bytes:
-        try:
-            return self.owner.files[path]
-        except KeyError:
-            raise NotFoundError(path) from None
-
-
-class FakeWindowsSandbox:
     def __init__(self) -> None:
         self.commands: list[str] = []
-        self.decoded_commands: list[str] = []
-        self.uploads: dict[str, bytes] = {}
-        self.files: dict[str, bytes] = {}
-        self.process: FakeWindowsProcess = FakeWindowsProcess(self)
-        self.fs: FakeWindowsFs = FakeWindowsFs(self)
+        self.envs: list[dict[str, str]] = []
+
+    def exec(
+        self, command: str, timeout: float | None = None, env: Any = None
+    ) -> FakeExecResponse:
+        self.commands.append(command)
+        self.envs.append(dict(env or {}))
+        return FakeExecResponse(0, "4242\n")
 
 
-class WindowsWorkerLaunchTests(unittest.TestCase):
-    def test_windows_launch_keeps_token_out_of_commands(self) -> None:
-        sandbox = FakeWindowsSandbox()
+class LinuxWorkerLaunchTests(unittest.TestCase):
+    def test_linux_launch_keeps_token_out_of_commands(self) -> None:
+        sandbox = FakeLinuxSandbox()
+        with tempfile.TemporaryDirectory() as state_dir:
+            config = make_config(Path(state_dir))
+        entry = QueueEntry(session_id=SESSION_ID, remote_binary_sha="c0ffee1234")
+        claim = {
+            "status": {
+                "gateway_url": "wss://gateway.test",
+                "connect_token": "connect-secret",
+            }
+        }
+
+        with patch(
+            "devin_outposts.worker.fetch_remote_checksum", return_value="a" * 64
+        ) as checksum:
+            worker = start_worker_process(sandbox, config, SESSION_ID, entry, claim)
+
+        self.assertEqual(worker.platform, "linux")
+        self.assertEqual(worker.pid, "4242")
+        self.assertEqual(worker.remote_sha, "c0ffee1234")
+        checksum.assert_called_once_with("devin-remote_c0ffee1234_linux_x64")
+        for command in sandbox.commands:
+            self.assertNotIn("connect-secret", command)
+        self.assertEqual(sandbox.envs[0]["DEVIN_OUTPOST_CONNECT_TOKEN"], "connect-secret")
+        self.assertIn("a" * 64, sandbox.commands[0])
+
+    def test_windows_entries_are_refused(self) -> None:
         with tempfile.TemporaryDirectory() as state_dir:
             config = make_config(Path(state_dir))
         entry = QueueEntry(
+            session_id=SESSION_ID, platform="windows", remote_binary_sha="c0ffee1234"
+        )
+        with self.assertRaises(UnsupportedPlatformError):
+            start_worker_process(FakeLinuxSandbox(), config, SESSION_ID, entry, {})
+
+    def test_pending_windows_entry_is_not_claimed(self) -> None:
+        state_dir = self.enterContext(tempfile.TemporaryDirectory())
+        orchestrator = Orchestrator(
+            make_config(Path(state_dir)),
+            AbsentEntryQueue(),
+            SimpleNamespace(v2=FakeDaytona({})),
+        )
+        entry = QueueEntry(
             session_id=SESSION_ID,
+            outpost_id="outpost_env-outpost",
+            phase="pending",
+            session_status="pending",
             platform="windows",
-            remote_binary_sha="c0ffee1234",
+            raw={},
         )
-        claim = {"status": {"gateway_url": "wss://gateway.test", "connect_token": "connect-secret"}}
-
-        with (
-            patch("devin_outposts.worker.fetch_remote_checksum", return_value="a" * 64) as checksum,
-            patch("devin_outposts.worker_windows.time.sleep"),
-        ):
-            worker = start_worker_process(sandbox, config, SESSION_ID, entry, claim)
-
-        self.assertEqual(worker.platform, "windows")
-        self.assertEqual(worker.pid, "4242")
-        checksum.assert_called_once_with("devin-remote_c0ffee1234_windows_x64.exe")
-
-        # The connect token must reach the remote only through the uploaded
-        # launch configuration, never through a command line.
-        for command in self.assertedCommands(sandbox):
-            self.assertNotIn("connect-secret", command)
-        launch_config = json.loads(sandbox.uploads[
-            r"C:\ProgramData\devin-outposts\sessions\devin-session-123\launch.json"
-        ])
-        self.assertEqual(launch_config["environment"]["DEVIN_OUTPOST_CONNECT_TOKEN"], "connect-secret")
-        self.assertEqual(launch_config["environment"]["DEVIN_OUTPOST_SESSION_ID"], SESSION_ID)
-
-        bootstrap = sandbox.uploads[
-            r"C:\ProgramData\devin-outposts\sessions\devin-session-123\bootstrap.ps1"
-        ].decode()
-        self.assertIn("RedirectStandardInput", bootstrap)
-
-        download = next(c for c in sandbox.decoded_commands if "REMOTE_VERIFIED" in c)
-        self.assertIn("a" * 64, download)
-        self.assertIn("Get-FileHash", download)
-
-    def test_windows_poll_reads_pid_file_through_encoded_powershell(self) -> None:
-        sandbox = FakeWindowsSandbox()
-        with tempfile.TemporaryDirectory() as state_dir:
-            config = make_config(Path(state_dir))
-        worker = WorkerHandle(
-            sandbox_name=SESSION_ID,
-            pid="4242",
-            pid_path="C:/ProgramData/devin-outposts/sessions/devin-session-123/worker.pid",
-            log_path="C:/ProgramData/devin-outposts/sessions/devin-session-123/remote.log",
-            platform="windows",
-        )
-
-        self.assertFalse(poll_worker_process(sandbox, config, worker))
-
-        sandbox.files[worker.pid_path] = b"4242\r\n"
-        self.assertTrue(poll_worker_process(sandbox, config, worker))
-
-        decoded = sandbox.decoded_commands[-1]
-        self.assertIn(worker.pid_path, decoded)
-        self.assertIn("Get-Process", decoded)
-
-    def assertedCommands(self, sandbox: FakeWindowsSandbox) -> list[str]:
-        self.assertTrue(sandbox.commands)
-        return sandbox.commands + sandbox.decoded_commands
+        with patch.object(orchestrator, "_spawn_serve") as spawn:
+            orchestrator.reconcile(entry)
+        spawn.assert_not_called()
 
     def test_entry_platform_defaults_to_linux(self) -> None:
         self.assertEqual(entry_platform(QueueEntry(session_id="x")), "linux")

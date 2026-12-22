@@ -1,7 +1,9 @@
 """Launch the pinned Devin remote in Linux sandboxes.
 
 The remote is downloaded and checksum-verified inside the sandbox, with session
-state stored below ``/home/daytona/.devin/remote``.
+state stored below ``/home/daytona/.devin/remote``. The packaged image runs as the
+``daytona`` user (its Dockerfile sets ``USER daytona``), whose home is
+``/home/daytona``; a custom image must provide the same user and home.
 """
 
 from __future__ import annotations
@@ -150,10 +152,10 @@ def start_linux_worker_process(
         state_dir=state_dir,
         chrome_path=config.devin_chrome_path,
     )
-    response = sandbox.process.exec(command, env=environment, timeout=300)
+    response = sandbox.exec(command, env=environment, timeout=300)
     if getattr(response, "exit_code", 1) != 0:
         raise RuntimeError("failed to start devin-remote process")
-    pid = parse_pid(getattr(response, "result", ""))
+    pid = parse_pid(getattr(response, "stdout", ""))
     if not pid:
         raise RuntimeError("remote start did not return a process id")
     return WorkerHandle(

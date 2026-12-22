@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import tempfile
 import threading
 import unittest
@@ -25,9 +24,9 @@ REMOTE_SHA = "c0ffee1234"
 
 
 class ExecResponse:
-    def __init__(self, exit_code: int = 0, result: str = "") -> None:
+    def __init__(self, exit_code: int = 0, stdout: str = "") -> None:
         self.exit_code = exit_code
-        self.result = result
+        self.stdout = stdout
 
 
 def make_config(state_dir: Path, **changes: Any) -> Config:
@@ -35,7 +34,7 @@ def make_config(state_dir: Path, **changes: Any) -> Config:
         devin_outposts_token="outposts-secret",
         devin_api_url="https://example.test/api",
         outpost_id="outpost-1",
-        snapshot_name="snapshot-1",
+        image_name="image-1",
         max_concurrent_sessions=2,
         state_dir=state_dir,
         acceptor_id="acceptor-1",
@@ -101,6 +100,12 @@ class LabelledSandbox:
         self.set_labels_calls.append(labels)
         self.labels = labels.copy()
 
+    def refresh_data(self) -> None:
+        pass
+
+    def wait(self, until: Any = "started", timeout: float = 60) -> "LabelledSandbox":
+        return self
+
     def start(self, timeout: int | None = None) -> None:
         self.started = True
         self.state = "started"
@@ -110,8 +115,8 @@ class LookupDaytona:
     def __init__(self, sandbox: LabelledSandbox) -> None:
         self.sandbox = sandbox
 
-    def get(self, name: str) -> LabelledSandbox:
-        return self.sandbox
+    def find_by_name(self, name: str) -> tuple[LabelledSandbox, ...]:
+        return (self.sandbox,)
 
 
 class SandboxAdoptionTests(unittest.TestCase):
@@ -129,7 +134,7 @@ class SandboxAdoptionTests(unittest.TestCase):
                     orchestrator = Orchestrator(
                         make_config(Path(state_dir)),
                         NullQueue(),
-                        SimpleNamespace(v0=LookupDaytona(sandbox)),
+                        SimpleNamespace(v2=LookupDaytona(sandbox)),
                     )
                     self.addCleanup(orchestrator._serve_executor.shutdown, wait=True)
                     with self.assertRaisesRegex(RuntimeError, "labels do not match"):
@@ -140,29 +145,24 @@ class SandboxAdoptionTests(unittest.TestCase):
                 self.assertEqual(sandbox.labels, foreign_labels)
 
 
-class RecordingProcess:
+class RecordingGit:
+    def __init__(self) -> None:
+        self.clones: list[dict[str, Any]] = []
+
+    def clone(self, url: str, path: str, **kwargs: Any) -> None:
+        self.clones.append({"url": url, "path": path, **kwargs})
+
+
+class RepoSandbox:
     def __init__(self) -> None:
         self.commands: list[str] = []
+        self.git = RecordingGit()
 
     def exec(self, command: str, timeout: int | None = None) -> ExecResponse:
         self.commands.append(command)
         if command.startswith("test -e "):
             return ExecResponse(1)
         return ExecResponse(0)
-
-
-class RecordingGit:
-    def __init__(self) -> None:
-        self.clones: list[dict[str, Any]] = []
-
-    def clone(self, **kwargs: Any) -> None:
-        self.clones.append(kwargs)
-
-
-class RepoSandbox:
-    def __init__(self) -> None:
-        self.process = RecordingProcess()
-        self.git = RecordingGit()
 
 
 class RepositoryPlacementTests(unittest.TestCase):
@@ -176,10 +176,10 @@ class RepositoryPlacementTests(unittest.TestCase):
             )
             orchestrator = Orchestrator(config, NullQueue(), object())
             self.addCleanup(orchestrator._serve_executor.shutdown, wait=True)
-            orchestrator.clone_configured_repos(sandbox, "linux")
+            orchestrator.clone_configured_repos(sandbox)
 
         self.assertEqual(sandbox.git.clones[0]["path"], "/workspace/project")
-        self.assertIn("mkdir -p /workspace", sandbox.process.commands)
+        self.assertIn("mkdir -p /workspace", sandbox.commands)
 
 
 class LifecycleSandbox:
@@ -189,20 +189,25 @@ class LifecycleSandbox:
         self.stopped = False
         self.deleted = False
 
+    def wait(self, until: Any = "started", timeout: float = 60) -> "LifecycleSandbox":
+        return self
+
     def stop(self, timeout: int | None = None) -> None:
         self.stopped = True
         self.state = "stopped"
 
     def delete(self, timeout: int | None = None) -> None:
         self.deleted = True
-        self.state = "deleted"
+        self.state = "destroyed"
 
 
 class JanitorDaytona:
     def __init__(self, sandbox: LifecycleSandbox) -> None:
         self.sandbox = sandbox
+        self.searches: list[dict[str, Any]] = []
 
-    def list(self, query: Any) -> list[LifecycleSandbox]:
+    def search_iter(self, **kwargs: Any) -> list[LifecycleSandbox]:
+        self.searches.append(kwargs)
         return [self.sandbox]
 
 
@@ -235,19 +240,19 @@ class JanitorTests(unittest.TestCase):
         for entry, expect_stopped, expect_deleted in cases:
             with self.subTest(entry=entry):
                 sandbox = LifecycleSandbox(SESSION_ID)
+                daytona = JanitorDaytona(sandbox)
                 with tempfile.TemporaryDirectory() as state_dir:
                     orchestrator = Orchestrator(
                         make_config(Path(state_dir)),
                         JanitorQueue(entry),
-                        SimpleNamespace(v0=JanitorDaytona(sandbox)),
+                        SimpleNamespace(v2=daytona),
                     )
                     self.addCleanup(orchestrator._serve_executor.shutdown, wait=True)
-                    with patch(
-                        "devin_outposts.orchestrator.ListSandboxesQuery",
-                        side_effect=lambda **kwargs: kwargs,
-                    ):
-                        orchestrator.run_janitor_once()
+                    orchestrator.run_janitor_once()
 
+                self.assertEqual(
+                    daytona.searches, [{"labels": {"devin.outpost_id": "outpost-1"}}]
+                )
                 self.assertEqual(sandbox.stopped, expect_stopped)
                 self.assertEqual(sandbox.deleted, expect_deleted)
 
@@ -314,7 +319,7 @@ class BoundedServeTests(unittest.TestCase):
             self.assertCountEqual(completed, [entry.session_id for entry in entries])
 
 
-class PollingProcess:
+class PollingSandbox:
     def __init__(
         self,
         response: ExecResponse | None = None,
@@ -328,8 +333,6 @@ class PollingProcess:
 
     def exec(self, command: str, timeout: int | None = None) -> ExecResponse:
         decoded = command
-        if "-EncodedCommand" in command:
-            decoded = base64.b64decode(command.rsplit(" ", 1)[1]).decode("utf-16le")
         self.commands.append(decoded)
         if self.error is not None:
             raise self.error
@@ -339,41 +342,30 @@ class PollingProcess:
         return self.response or ExecResponse(0, "unknown")
 
 
-class ProcessSandbox:
-    def __init__(self, process: PollingProcess) -> None:
-        self.process = process
-
-
 class WorkerPollingTests(unittest.TestCase):
     def config(self) -> Config:
         state_dir = self.enterContext(tempfile.TemporaryDirectory())
         return make_config(Path(state_dir))
 
-    def worker(self, platform: str = "linux") -> WorkerHandle:
-        pid_path = (
-            r"C:\ProgramData\devin-outposts\sessions\session-c0ffee\worker.pid"
-            if platform == "windows"
-            else "/tmp/devin-outposts/session-c0ffee.pid"
-        )
+    def worker(self) -> WorkerHandle:
         return WorkerHandle(
             sandbox_name=sandbox_name_for(SESSION_ID),
             pid="4242",
-            pid_path=pid_path,
+            pid_path="/tmp/devin-outposts/session-c0ffee.pid",
             log_path="worker.log",
-            platform=platform,
             remote_sha=REMOTE_SHA,
         )
 
     def test_poll_errors_and_unrecognized_results_are_unknown_not_exited(self) -> None:
         cases = (
-            PollingProcess(error=RuntimeError("transient exec failure")),
-            PollingProcess(response=ExecResponse(1, "exited")),
-            PollingProcess(response=ExecResponse(0, "temporary-unavailable")),
+            PollingSandbox(error=RuntimeError("transient exec failure")),
+            PollingSandbox(response=ExecResponse(1, "exited")),
+            PollingSandbox(response=ExecResponse(0, "temporary-unavailable")),
         )
         for process in cases:
             with self.subTest(process=process):
                 state = poll_worker_process(
-                    ProcessSandbox(process),
+                    process,
                     self.config(),
                     self.worker(),
                 )
@@ -381,7 +373,7 @@ class WorkerPollingTests(unittest.TestCase):
 
         self.assertIs(
             poll_worker_process(
-                ProcessSandbox(PollingProcess(response=ExecResponse(0, "exited"))),
+                PollingSandbox(response=ExecResponse(0, "exited")),
                 self.config(),
                 self.worker(),
             ),
@@ -389,35 +381,43 @@ class WorkerPollingTests(unittest.TestCase):
         )
         self.assertIs(
             poll_worker_process(
-                ProcessSandbox(PollingProcess(response=ExecResponse(0, "running"))),
+                PollingSandbox(response=ExecResponse(0, "running")),
                 self.config(),
                 self.worker(),
             ),
             True,
         )
 
-    def test_attach_rejects_reused_pid_for_both_platforms(self) -> None:
-        expected_by_platform = {
-            "linux": f"/home/daytona/.devin/remote/cache/devin-remote_{REMOTE_SHA}_linux_x64",
-            "windows": rf"C:\ProgramData\devin-outposts\remote\{REMOTE_SHA}\devin-remote.exe",
-        }
-        for platform, expected in expected_by_platform.items():
-            with self.subTest(platform=platform):
-                process = PollingProcess(actual_executable="unrelated-process")
-                attached = attach_worker_process(
-                    ProcessSandbox(process),
-                    self.config(),
-                    SESSION_ID,
-                    platform=platform,
-                    remote_sha=REMOTE_SHA,
-                )
+    def test_attach_rejects_reused_pid(self) -> None:
+        expected = f"/home/daytona/.devin/remote/cache/devin-remote_{REMOTE_SHA}_linux_x64"
+        process = PollingSandbox(actual_executable="unrelated-process")
+        attached = attach_worker_process(
+            process,
+            self.config(),
+            SESSION_ID,
+            platform="linux",
+            remote_sha=REMOTE_SHA,
+        )
 
-                self.assertIsNone(attached)
-                self.assertIn(expected, process.commands[0])
+        self.assertIsNone(attached)
+        self.assertIn(expected, process.commands[0])
+
+    def test_attach_refuses_windows_workers(self) -> None:
+        process = PollingSandbox(actual_executable="unrelated-process")
+        attached = attach_worker_process(
+            process,
+            self.config(),
+            SESSION_ID,
+            platform="windows",
+            remote_sha=REMOTE_SHA,
+        )
+
+        self.assertIsNone(attached)
+        self.assertEqual(process.commands, [])
 
     def test_attach_keeps_transient_poll_state_retryable(self) -> None:
         attached = attach_worker_process(
-            ProcessSandbox(PollingProcess(error=RuntimeError("temporary exec outage"))),
+            PollingSandbox(error=RuntimeError("temporary exec outage")),
             self.config(),
             SESSION_ID,
             platform="linux",

@@ -2,7 +2,7 @@
 
 ## Overview and component map
 
-Devin Outposts connects a Devin session queue to compute supplied by the operator. One orchestrator process runs for each outpost on a user-controlled machine. It watches the early-access (`opbeta`) queue, claims runnable sessions, and reconciles each session with a Daytona sandbox. Inside that sandbox, a checksum-pinned `devin-remote` process connects the session to its Linux or Windows environment.
+Devin Outposts connects a Devin session queue to compute supplied by the operator. One orchestrator process runs for each outpost on a user-controlled machine. It watches the early-access (`opbeta`) queue, claims runnable sessions, and reconciles each session with a Daytona sandbox. Inside that sandbox, a checksum-pinned `devin-remote` process connects the session to its Linux environment. Windows outposts are not served on the Daytona v2 API; their queue entries are left unclaimed.
 
 ```mermaid
 graph LR
@@ -20,7 +20,7 @@ graph LR
     R <-->|"serve session"| Q
 ```
 
-The config loader (`devin_outposts.config`) builds the outpost, sandbox, repository, platform, and credential settings from the environment. The queue client (`devin_outposts.queue`) deliberately exposes a small set of list, watch, get, claim, and release operations, and `devin_outposts.queue_shapes` absorbs payload drift on its behalf. The orchestrator (`devin_outposts.orchestrator`) turns queue state into lifecycle actions, while platform-specific worker launchers (`devin_outposts.worker`, `devin_outposts.worker_linux`, `devin_outposts.worker_windows`) prepare and supervise the remote process inside each sandbox. The [code map](../README.md#code-map) in the README summarizes every module in one line.
+The config loader (`devin_outposts.config`) builds the outpost, sandbox, repository, platform, and credential settings from the environment. The queue client (`devin_outposts.queue`) deliberately exposes a small set of list, watch, get, claim, and release operations, and `devin_outposts.queue_shapes` absorbs payload drift on its behalf. The orchestrator (`devin_outposts.orchestrator`) turns queue state into lifecycle actions, while the worker launchers (`devin_outposts.worker`, `devin_outposts.worker_linux`) prepare and supervise the remote process inside each sandbox. The [code map](../README.md#code-map) in the README summarizes every module in one line.
 
 ## Session lifecycle
 
@@ -44,7 +44,7 @@ stateDiagram-v2
 
 Suspension is driven by inactivity on Devin's side. A suspended session is visible in the queue only transiently and then vanishes, so an absent queue entry does **not** mean that the session terminated. The orchestrator releases the claim and stops the sandbox but keeps its filesystem; when the session wakes and returns as pending, the same sandbox is started and reused. An observed terminated state instead causes the sandbox to be deleted.
 
-Serving sandboxes use `auto_stop_interval=0`. Daytona therefore does not independently stop an active worker: the orchestrator owns the stop and start decisions needed to preserve suspend and resume semantics.
+Serving sandboxes are persistent, so a stop keeps their disk, and they have no idle timeout. Daytona therefore does not independently stop an active worker: the orchestrator owns the stop and start decisions needed to preserve suspend and resume semantics. As a safety net, each sandbox's lifecycle policy stops it (keeping its disk) 24 hours after each start, the longest a lifecycle timeout can be.
 
 ## Serve sequence
 
@@ -59,11 +59,11 @@ sequenceDiagram
 
     O->>Q: Claim pending session
     Q-->>O: Claim details and pinned remote SHA
-    O->>D: Find sandbox by name
+    O->>D: Find sandbox by name (search)
     alt Sandbox does not exist
         O->>D: Create sandbox with session and outpost labels
     else Sandbox already exists
-        O->>D: Start sandbox and ensure labels
+        O->>D: Check labels and start sandbox
     end
     D-->>O: Running sandbox
     opt Repositories are configured
@@ -94,11 +94,11 @@ The orchestrator, rather than Daytona's automatic stopping, decides when serving
 
 ### Pinned-SHA remote with in-sandbox verified download
 
-Each queue entry selects a remote binary by SHA. The launcher fetches its published checksum, downloads the binary inside the sandbox, and verifies it before execution. Pinning provides supply integrity, and downloading in the sandbox avoids unreliable host uploads of large binaries, particularly on Windows.
+Each queue entry selects a remote binary by SHA. The launcher fetches its published checksum, downloads the binary inside the sandbox, and verifies it before execution. Pinning provides supply integrity, and downloading in the sandbox avoids host uploads of large binaries.
 
-### Windows detached launch and PID file as truth
+### Detached launch and PID file as truth
 
-The Windows worker launcher (`devin_outposts.worker_windows`) starts the remote as a detached process and records its PID in the sandbox. Synchronous execution is killed server-side after roughly 40 seconds even when the child starts successfully, so launcher completion is not evidence that the worker stopped. PID-file polling is the source of truth, and the detached first launch also has time to absorb a Windows Defender scan of the downloaded binary.
+The Linux worker launcher (`devin_outposts.worker_linux`) starts the remote as a detached background process and records its PID in the sandbox. PID-file polling, checked against the pinned binary's path, is the source of truth for whether the worker still runs, so a restarted orchestrator can reattach to it.
 
 ### Queue tolerance layer
 
@@ -122,5 +122,5 @@ Worker credentials are passed through the process execution environment rather t
 
 ## Known platform caveats
 
-- On Windows, the desktop VNC tunnel can start while its stream still does not render in the Devin UI **Desktop** tab. This is an upstream integration issue.
-- On Windows, ffmpeg `gdigrab` desktop capture fails from the non-interactive service session.
+- Windows outposts need Windows sandboxes, which the Daytona v2 SDK does not create yet; the previous, Daytona v0 version of this reference serves them.
+- Sandbox search, which finds a session's sandbox by name, catches up shortly after a create, and state reads can lag behind a stop or start. The orchestrator relies on the name being the create's idempotency key, and waits for a settled state before starting or stopping a sandbox.
