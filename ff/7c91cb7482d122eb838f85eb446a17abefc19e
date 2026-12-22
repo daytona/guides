@@ -1,0 +1,35 @@
+typescript/copilotkit/generative-ui-coding-agent/package.json
+  s_96014439901506::t_0c3fdd31ae22fd 28
+typescript/copilotkit/generative-ui-coding-agent/components/TerminalCard.tsx
+  s_96014439901506::t_80668917c97029 12,21,89
+typescript/copilotkit/generative-ui-coding-agent/app/api/copilotkit/route.ts
+  s_96014439901506::t_239e16316febbe 9,15-34,39-41,48,54,61,63-69,72,74-77,84,86-95,97-104,106-107,117,126,128-129,131-132,141,145-146,159-161,170,173-174,177,196-198,211-213,228-229,233,250-251,269,275,284-285,287-322,326-327,332,341,347-348
+typescript/copilotkit/generative-ui-coding-agent/app/page.tsx
+  s_96014439901506::t_f90f79bf6e7625 28,81,87,119-122,137-139,166
+  s_96014439901506::t_52a8a5a45df05f 290
+typescript/copilotkit/generative-ui-coding-agent/README.md
+  s_96014439901506::t_872ea137faf9fe 5-8,13,36-37,44-86,105-119,125,129,151
+typescript/copilotkit/generative-ui-coding-agent/.env.example
+  s_96014439901506::t_77009e2b2cec5d 1
+  s_96014439901506::t_abc63313d62c0e 6-8
+typescript/copilotkit/generative-ui-coding-agent/components/SandboxCard.tsx
+  s_96014439901506::t_4fd97a6194122b 9-11,20-22,29,50-51,54,74-80
+typescript/copilotkit/generative-ui-coding-agent/components/PreviewCard.tsx
+  s_96014439901506::t_8168e562a0fb37 10,13,15,40-41,44,81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ff7c91cb7482d122eb838f85eb446a17abefc19e",
+  "prompts": {},
+  "sessions": {
+    "s_96014439901506": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d62039f10ffe5XKxXbDbvKlv0O",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
