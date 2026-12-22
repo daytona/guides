@@ -1,0 +1,29 @@
+python/gemini/gemini-managed-agents/Dockerfile
+  s_bb7f35085c28c6::t_7a8bee7e9ec4ed 6
+python/gemini/gemini-managed-agents/README.md
+  s_e555fee60a07e0::t_8e0005d94733ad 23,26-27,61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "06df41531c6b327091f0ad573144be36f4170618",
+  "prompts": {},
+  "sessions": {
+    "s_bb7f35085c28c6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d621d9e82ffeSrCbbaT0VfkRWf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    },
+    "s_e555fee60a07e0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d62038abcffekRj60YT2S6x6Mq",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
