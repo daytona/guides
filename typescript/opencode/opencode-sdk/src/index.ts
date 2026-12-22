@@ -46,7 +46,7 @@ async function main(): Promise<void> {
     process.once('SIGINT', cleanup)
 
     console.log('Installing OpenCode in sandbox...')
-    const install = await sandbox.exec('npm i -g opencode-ai@1.1.1', { executionTimeoutSeconds: 300 })
+    const install = await sandbox.exec('npm i -g opencode-ai@1.19.6', { executionTimeoutSeconds: 300 })
     if (install.exitCode !== 0) throw new Error('Failed to install OpenCode: ' + install.stderr)
 
     // Start OpenCode server and wait until it is listening.
