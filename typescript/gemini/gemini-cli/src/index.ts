@@ -4,7 +4,7 @@
  */
 
 import { Daytona } from '@daytona/sdk'
-import { Sandbox } from '@daytona/sdk/v0'
+import { Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
 import * as readline from 'readline'
 import { GeminiSession } from './session.js'
@@ -19,7 +19,8 @@ async function main() {
     process.exit(1)
   }
 
-  if (!process.env.SANDBOX_GEMINI_API_KEY) {
+  const geminiApiKey = process.env.SANDBOX_GEMINI_API_KEY
+  if (!geminiApiKey) {
     console.error('Error: SANDBOX_GEMINI_API_KEY environment variable is not set')
     console.error('Get a free Gemini API key from https://aistudio.google.com/apikey')
     process.exit(1)
@@ -30,7 +31,10 @@ async function main() {
   let sandbox: Sandbox | undefined
   let session: GeminiSession | undefined
 
+  let exiting = false
   const cleanup = async (exitCode = 0) => {
+    if (exiting) return
+    exiting = true
     try {
       console.log('\nCleaning up...')
       if (session) await session.cleanup()
@@ -48,20 +52,27 @@ async function main() {
     // GEMINI_API_KEY the CLI expects inside the sandbox.
     // GEMINI_CLI_TRUST_WORKSPACE bypasses the CLI's workspace-trust prompt,
     // which otherwise blocks headless runs in a fresh sandbox directory.
+    // The default sandbox image has no Node.js, so the sandbox boots from the
+    // official Node.js image. Pulling the same reference again returns the
+    // image already registered, so the pull is quick after the first run.
     console.log('Creating sandbox...')
-    sandbox = await daytona.v0.create({
-      envVars: {
-        GEMINI_API_KEY: process.env.SANDBOX_GEMINI_API_KEY,
+    const image = await daytona.v2.images.pull('node:22-bookworm')
+    sandbox = await daytona.v2.create(image.id, {
+      env: {
+        GEMINI_API_KEY: geminiApiKey,
         GEMINI_CLI_TRUST_WORKSPACE: 'true',
       },
+      // Delete the sandbox one hour after creation, even if this script never
+      // cleans up. Raise timeoutSeconds for longer sessions.
+      lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete' },
     })
 
     process.once('SIGINT', () => cleanup())
 
     console.log('Installing Gemini CLI...')
-    const install = await sandbox.process.executeCommand('npm install -g @google/gemini-cli')
+    const install = await sandbox.exec('npm install -g @google/gemini-cli')
     if (install.exitCode !== 0) {
-      throw new Error('Error installing Gemini CLI: ' + install.result)
+      throw new Error('Error installing Gemini CLI: ' + install.output)
     }
 
     console.log('Starting Gemini CLI...\n')
@@ -80,6 +91,9 @@ async function main() {
       }
     }
   } catch (error) {
+    // Ctrl+C starts cleanup, which marks the session closed before the PTY closes, so a
+    // turn in flight is not rejected. If cleanup is already running, leave it to finish.
+    if (exiting) return
     console.error(error)
     await cleanup(1)
   }
