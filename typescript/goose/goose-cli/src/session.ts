@@ -3,15 +3,18 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Sandbox, PtyHandle } from '@daytona/sdk/v0'
+import { Sandbox, ProcessHandle, PtyDuplex } from '@daytona/sdk/v2'
 import { GooseEvent, GooseMessageEvent, GooseErrorEvent, GooseExitEvent, GooseToolResponseBlock } from './types.js'
-
-const WORK_DIR = '/home/daytona'
 
 const DEBUG = false
 function debug(...args: unknown[]) {
   if (DEBUG) console.error('[debug]', ...args)
 }
+
+// Terminal control sequences (CSI), such as the ESC[?2004l (bracketed paste off) that the
+// PTY shell's line editor writes right before a command's first line of output, or the
+// ESC[=0u keyboard-mode reset a CLI can write as it exits, just before the next line.
+const CONTROL_SEQUENCE = /\u001b\[[0-?]*[ -\/]*[@-~]/g
 
 export function formatPreview(input: string, maxLength = 80): string {
   const normalized = input.replace(/\s+/g, ' ').trim()
@@ -40,12 +43,13 @@ function toolError(block: GooseToolResponseBlock): string | null {
 }
 
 export class GooseSession {
-  private ptyHandle: PtyHandle | null = null
+  private pty: { handle: ProcessHandle; connection: PtyDuplex } | null = null
   private buffer = ''
   // Reused across handleData calls so partial multi-byte UTF-8 sequences split
   // across PTY chunks are preserved instead of producing corrupt characters.
   private decoder = new TextDecoder('utf-8')
   private onResponseComplete?: () => void
+  private onTurnFailed?: (error: Error) => void
   // False until a turn has run to completion; afterwards each turn adds --resume so
   // Goose continues its most recent session (there is no explicit session/thread ID
   // to track - unlike Amp or Gemini, Goose resume is just "continue the last one").
@@ -58,8 +62,16 @@ export class GooseSession {
   // Whether the terminal cursor sits at the start of a line, so status lines can start on
   // a fresh line without leaving blank lines between them.
   private atLineStart = true
+  // Set during cleanup so an intentional PTY close is not reported as a stream failure.
+  private closed = false
+  // True once the PTY reader has exited; later turns cannot complete.
+  private readerStopped = false
 
-  constructor(private sandbox: Sandbox) {}
+  // workDir is the directory every turn runs in: the sandbox user's home directory.
+  constructor(
+    private sandbox: Sandbox,
+    private workDir: string,
+  ) {}
 
   private write(text: string, stream: NodeJS.WriteStream = process.stdout): void {
     if (!text) return
@@ -115,7 +127,7 @@ export class GooseSession {
           const code = (event as GooseExitEvent).code
           this.writeLine(`Failed: goose exited with code ${code} (set DEBUG = true in src/session.ts to see its output)`, process.stderr)
         }
-        this.onResponseComplete?.()
+        this.finishTurn()
         return
       }
     }
@@ -126,7 +138,8 @@ export class GooseSession {
     this.buffer += this.decoder.decode(data, { stream: true })
     const lines = this.buffer.split('\n')
     this.buffer = lines.pop() || ''
-    for (const line of lines.map((l) => l.trim()).filter(Boolean)) {
+    // Strip control sequences so the first line of each command still parses as JSON.
+    for (const line of lines.map((l) => l.replace(CONTROL_SEQUENCE, '').trim()).filter(Boolean)) {
       let event: GooseEvent
       try {
         event = JSON.parse(line) as GooseEvent
@@ -144,17 +157,51 @@ export class GooseSession {
     }
   }
 
+  // Resolve the in-flight turn, if any, so processPrompt does not wait forever.
+  private finishTurn(): void {
+    const done = this.onResponseComplete
+    this.onResponseComplete = undefined
+    this.onTurnFailed = undefined
+    done?.()
+  }
+
+  // Reject the in-flight turn so the prompt loop stops instead of writing to a dead PTY.
+  private failTurn(error: Error): void {
+    const fail = this.onTurnFailed
+    this.onResponseComplete = undefined
+    this.onTurnFailed = undefined
+    fail?.(error)
+  }
+
+  // Read the PTY output until the terminal closes.
+  private async readOutput(connection: PtyDuplex): Promise<void> {
+    let failed = false
+    try {
+      for await (const data of connection.readable) this.handleData(data)
+    } catch (e) {
+      failed = true
+      debug('PTY connection closed:', e)
+      // Debug logging is off by default, so surface unexpected stream failures.
+      if (!this.closed) console.error('PTY output stream failed:', e)
+    } finally {
+      this.readerStopped = true
+      // The reader is gone, so a waiting turn cannot finish and later prompts would hang.
+      if (!this.closed) {
+        this.failTurn(new Error(failed ? 'PTY output stream failed' : 'PTY output stream closed'))
+      }
+    }
+  }
+
   async initialize(options?: { systemPrompt?: string }): Promise<void> {
-    this.ptyHandle = await this.sandbox.process.createPty({
-      id: `goose-pty-${Date.now()}`,
-      cols: 120,
-      rows: 30,
-      onData: (data: Uint8Array) => this.handleData(data),
+    // Without a command, the PTY runs an interactive shell, here started in workDir.
+    this.pty = await this.sandbox.pty.attach(undefined, {
+      terminal: { cols: 120, rows: 30 },
+      cwd: this.workDir,
     })
-    await this.ptyHandle.waitForConnection()
+    void this.readOutput(this.pty.connection)
     // Goose installs to ~/.local/bin, which a fresh shell may not have on PATH.
     // Exported once here since this PTY (and its shell) is reused for every turn.
-    await this.ptyHandle.sendInput('export PATH="$HOME/.local/bin:$PATH"\n')
+    this.pty.connection.write('export PATH="$HOME/.local/bin:$PATH"\n')
 
     if (options?.systemPrompt?.trim()) {
       this.systemPrompt = options.systemPrompt.trim()
@@ -173,26 +220,35 @@ export class GooseSession {
     const command = ['goose', ...flags].join(' ')
     debug('running:', command)
 
+    if (this.readerStopped) throw new Error('PTY output stream closed')
+
     // Register the completion handler before sending, so a fast turn can't finish
     // before anything is listening for it.
     this.turnEnded = false
-    const turnDone = new Promise<void>((resolve) => {
+    const turnDone = new Promise<void>((resolve, reject) => {
       this.onResponseComplete = resolve
+      this.onTurnFailed = reject
     })
     // Pressing Enter at the prompt left the cursor on a new line. Goose takes a few
     // seconds to start and reach the model, so show that the turn is underway.
     this.atLineStart = true
     this.writeLine('Thinking...')
     // The printf runs however goose exits and reports its exit code as a goose_exit line.
-    await this.ptyHandle!.sendInput(`cd ${WORK_DIR} && ${command}; printf '{"type":"goose_exit","code":%d}\\n' $?\n`)
+    this.pty!.connection.write(`${command}; printf '{"type":"goose_exit","code":%d}\\n' $?\n`)
     await turnDone
   }
 
   async cleanup(): Promise<void> {
+    this.closed = true
     try {
-      if (this.ptyHandle) await this.ptyHandle.kill()
+      if (this.pty) {
+        this.pty.connection.close()
+        // An interactive shell ignores the default TERM signal, so delete the
+        // PTY instead: that stops the shell and removes its log.
+        await this.pty.handle.delete()
+      }
     } catch (e) {
-      debug('error killing PTY session:', e)
+      debug('error deleting PTY session:', e)
     }
   }
 }
