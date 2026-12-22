@@ -184,7 +184,7 @@ Serving sandboxes use this shape:
 - Label: `devin.session_id={session_id}`
 - Label: `devin.outpost_id={outpost_id}`
 - Persistent: a stop keeps the sandbox's disk, so a resumed session gets its files back.
-- Lifecycle policy: no idle timeout; the orchestrator decides when to stop or delete. As a safety net, the sandbox is stopped (keeping its disk) 24 hours after each start, the longest a [lifecycle](https://www.daytona.com/docs/lifecycle) timeout can be, even if the orchestrator is down.
+- Lifecycle policy: no idle timeout (it also opts out of any project idle default); the orchestrator decides when to stop or delete. As a safety net, the sandbox is stopped (keeping its disk) 24 hours after each start, the longest a [lifecycle](https://www.daytona.com/docs/lifecycle) timeout can be, even if the orchestrator is down.
 
 The name lets operators find the sandbox for a Devin session in the Daytona dashboard, and the orchestrator finds it again with `find_by_name`. The name is also the create's idempotency key, so a create that races a sandbox not yet visible in search returns that sandbox instead of a second one. The labels let the janitor filter only sandboxes created by this reference implementation for the configured outpost.
 
@@ -216,7 +216,7 @@ Run this before relying on the orchestrator in your own environment:
 
 - Outposts APIs are in early access. Keep the queue client thin and expect endpoint shapes to change.
 - The current Devin session-create API may not expose outpost selection. If so, create sessions from the Devin UI or Slack and select the outpost there.
-- Windows outposts are not served: the Daytona v2 SDK does not create Windows sandboxes yet. Use the [previous version of this example](https://github.com/daytona/guides/tree/dd144d002f922a4941e3d25541d4abff64f9ced9/python/cognition/devin-outposts) for them.
+- Windows outposts are not served: the Daytona v2 SDK does not create Windows sandboxes yet, so Windows entries, including ones an earlier version of this orchestrator claimed, are left untouched. Use the [previous version of this example](https://github.com/daytona/guides/tree/dd144d002f922a4941e3d25541d4abff64f9ced9/python/cognition/devin-outposts) for them.
 
 ## Secret handling
 

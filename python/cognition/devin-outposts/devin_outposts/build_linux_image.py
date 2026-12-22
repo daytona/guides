@@ -75,7 +75,7 @@ def main() -> int:
         print(f"Reusing image: {name} status={image.status}")
         return 0
 
-    daytona.v2.images.follow_build_logs(image.id, on_logs=stream_log)
+    daytona.v2.images.follow_build_logs(image.id, on_logs=stream_log, timeout=BUILD_TIMEOUT_SECONDS)
     image = daytona.v2.images.get(image.id, wait="ready", timeout=BUILD_TIMEOUT_SECONDS)
     if image.status != "ready":
         print(f"Image build failed: {name} status={image.status} {image.error or ''}", file=sys.stderr)

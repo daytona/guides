@@ -266,6 +266,27 @@ class LinuxWorkerLaunchTests(unittest.TestCase):
             orchestrator.reconcile(entry)
         spawn.assert_not_called()
 
+    def test_claimed_windows_entry_is_not_served(self) -> None:
+        state_dir = self.enterContext(tempfile.TemporaryDirectory())
+        orchestrator = Orchestrator(
+            make_config(Path(state_dir)),
+            AbsentEntryQueue(),
+            SimpleNamespace(v2=FakeDaytona({})),
+        )
+        entry = QueueEntry(
+            session_id=SESSION_ID,
+            outpost_id="outpost_env-outpost",
+            phase="claimed",
+            acceptor_id="acceptor-123",
+            session_status="running",
+            platform="windows",
+            raw={},
+        )
+        with patch.object(orchestrator, "_spawn_serve") as spawn:
+            orchestrator.reconcile(entry)
+            orchestrator.reconcile(entry, already_claimed=True)
+        spawn.assert_not_called()
+
     def test_entry_platform_defaults_to_linux(self) -> None:
         self.assertEqual(entry_platform(QueueEntry(session_id="x")), "linux")
         self.assertEqual(entry_platform({"platform": "Windows"}), "windows")

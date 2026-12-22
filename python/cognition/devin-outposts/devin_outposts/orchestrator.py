@@ -59,7 +59,7 @@ try:  # Daytona is an install-time dependency; imports stay here for clear failu
         DaytonaInternalServerError,
         DaytonaServiceUnavailableError,
     )
-    from daytona.v2 import Resources
+    from daytona.v2 import DISABLED, Resources
     from daytona.v2.errors import (
         SandboxCreateRequestTimeoutError,
         SandboxTerminalStateError,
@@ -258,6 +258,17 @@ class Orchestrator:
         status = entry_session_status(entry)
         acceptor_id = entry_acceptor_id(entry)
 
+        platform = entry_platform(entry)
+        if platform not in SUPPORTED_PLATFORMS:
+            # Leave the entry, claimed or not, and its sandbox untouched for an
+            # orchestrator that can serve it.
+            LOGGER.warning(
+                "Skipping %s session %s: only Linux outposts run on Daytona v2",
+                platform,
+                session_id,
+            )
+            return
+
         if already_claimed or (
             phase == "claimed" and acceptor_id == self.config.acceptor_id
         ):
@@ -265,15 +276,6 @@ class Orchestrator:
             return
 
         if phase == "pending" and status in ACTIVE_SESSION_STATUSES:
-            platform = entry_platform(entry)
-            if platform not in SUPPORTED_PLATFORMS:
-                # Leave the entry for an orchestrator that can serve it.
-                LOGGER.warning(
-                    "Not claiming %s session %s: only Linux outposts run on Daytona v2",
-                    platform,
-                    session_id,
-                )
-                return
             self._spawn_serve(entry, already_claimed=False)
             return
 
@@ -499,9 +501,12 @@ class Orchestrator:
                         disk_mib=SANDBOX_DISK_MIB,
                     ),
                     persistent=True,
+                    # No idle timeout, not even a project default: the
+                    # orchestrator decides when a sandbox stops.
                     lifecycle_policy={
                         "timeout_seconds": SANDBOX_RUN_SECONDS,
                         "on_timeout": "stop",
+                        "idle_expiry_seconds": DISABLED,
                     },
                     wait_seconds=120,
                 )

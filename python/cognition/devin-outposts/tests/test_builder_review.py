@@ -60,7 +60,11 @@ class ImageBuilderTests(unittest.TestCase):
         self.assertEqual(images.build.call_args.kwargs, {"name": "review-image"})
         dockerfile = image_builder.DOCKERFILE.read_text(encoding="utf-8")
         self.assertEqual(builder.to_dockerfile().strip(), dockerfile.strip())
-        images.follow_build_logs.assert_called_once_with("img_1", on_logs=image_builder.stream_log)
+        images.follow_build_logs.assert_called_once_with(
+            "img_1",
+            on_logs=image_builder.stream_log,
+            timeout=image_builder.BUILD_TIMEOUT_SECONDS,
+        )
         images.get.assert_called_once_with("img_1", wait="ready", timeout=image_builder.BUILD_TIMEOUT_SECONDS)
         self.assertIn("Image ready: review-image status=ready", stdout)
 
