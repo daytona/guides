@@ -29,7 +29,7 @@ This guide demonstrates how to serve [gpt-oss-20b](https://huggingface.co/openai
 ## Environment Variables
 
 - `DAYTONA_API_KEY`: Required for Daytona sandbox access. Get it from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
-- `HF_TOKEN`: Optional; gpt-oss is not gated, so this only matters for gated models you swap in (Hugging Face recommends a token for faster, less throttled downloads in general)
+- `HF_TOKEN_SECRET`: Optional, name of a Daytona Secret that holds your Hugging Face token. gpt-oss is public, so this matters for gated or private models you swap in (Hugging Face also recommends a token for faster, less throttled downloads in general). See [Hugging Face token as a Daytona Secret](#hugging-face-token-as-a-daytona-secret)
 
 ## Getting Started
 
@@ -86,9 +86,9 @@ gpt-oss reasons before it answers, and `max_tokens` covers reasoning plus answer
 Code running inside the sandbox can skip the preview URL and token and talk to `http://localhost:8000` directly. The SGLang image ships the `openai` package, so the SDK works there as-is:
 
 ```python
-from daytona import Daytona, DaytonaConfig
+from daytona import Daytona
 
-sb = Daytona(DaytonaConfig(target="us-east-1")).v0.get("SANDBOX_ID")
+sb = Daytona().v0.get("SANDBOX_ID")
 print(sb.process.code_run("""
 from openai import OpenAI
 
@@ -114,54 +114,22 @@ python -c "from daytona import Daytona; Daytona().v0.get('SANDBOX_ID').delete()"
 
 The sandbox ID is printed by `serve_sglang.py`.
 
-## Alternative: inject the token as a Daytona Secret
+## Hugging Face token as a Daytona Secret
 
-If you use an `HF_TOKEN` at all, the quickstart passes it into the sandbox as a plain environment variable, so anything running inside the sandbox can read the raw token with `env`. [Daytona Secrets](https://www.daytona.io/docs/en/secrets/) keep the raw value out of the sandbox entirely: the environment variable holds only an opaque placeholder (`dtn_secret_<id>`), and Daytona's outbound proxy substitutes the real value into HTTPS request headers at egress - and only for requests to the hosts the Secret allows. Code that dumps the environment or exfiltrates it never sees a usable token.
+gpt-oss is public, so this section is optional. For a gated or private model you swap in, or to avoid Hugging Face's anonymous download limits, the script attaches your Hugging Face token as a [Daytona Secret](https://www.daytona.io/docs/en/secrets/) instead of passing the raw token into the sandbox. The sandbox's `HF_TOKEN` holds only an opaque placeholder (`dtn_secret_<id>`), and Daytona's outbound proxy substitutes the real token into HTTPS request headers sent to the hosts the Secret allows. Code that dumps the environment or exfiltrates it never sees a usable token.
 
-The Secret-based flow uses `daytona.v0` from the `daytona` version this guide pins and a one-time Secret setup:
+1. In the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets), create a Secret with your Hugging Face read token as its value and `huggingface.co` as its only allowed host. Any name works, for example `hf-token`.
+2. Set its name in `.env`:
 
-1. Create the Secret once for your organization - in the [Daytona Dashboard](https://app.daytona.io/dashboard/secrets) or with a one-off script (save as `create_secret.py` next to this guide's `.env` and run `python create_secret.py`):
-
-   ```python
-   import os
-
-   from dotenv import load_dotenv
-
-   from daytona import Daytona
-   from daytona.v0 import CreateSecretParams
-
-   load_dotenv()
-
-   daytona = Daytona()
-   daytona.v0.secret.create(CreateSecretParams(
-       name="hf-token",
-       value=os.environ["HF_TOKEN"],
-       hosts=["huggingface.co"],  # the only host the real token may be sent to
-   ))
+   ```bash
+   HF_TOKEN_SECRET=hf-token
    ```
 
-2. In `serve_sglang.py`, swap the `HF_TOKEN` env var for a `secrets` mapping (environment variable name to Secret name):
+`serve_sglang.py` then creates the sandbox with `secrets={"HF_TOKEN": HF_TOKEN_SECRET}`, which maps the `HF_TOKEN` variable inside the sandbox to your Secret. Don't put the raw `HF_TOKEN` in `.env`; the script doesn't forward it.
 
-   ```diff
-   -env_vars = {"HF_TOKEN": os.environ["HF_TOKEN"]} if os.environ.get("HF_TOKEN") else {}
-    print(f"creating GPU sandbox from {SGLANG_IMAGE} ...", flush=True)
-    sb = daytona.v0.create(
-        CreateSandboxFromImageParams(
-            image=Image.base(SGLANG_IMAGE),
-            resources=Resources(
-                gpu=1,
-                gpu_type=[GpuType.H100, GpuType.RTX_PRO_6000],  # preference order
-            ),
-            auto_stop_interval=0,
-            ephemeral=True,
-   -        env_vars=env_vars,
-   +        secrets={"HF_TOKEN": "hf-token"},
-        ),
-        timeout=600,
-    )
-   ```
+Inside the sandbox, `env` shows `HF_TOKEN=dtn_secret_...`, yet Hugging Face downloads still authenticate: `huggingface_hub` sends the token as an HTTPS `Authorization` header to `huggingface.co`, where the proxy swaps in the real value. The allowlist stays that small on purpose: `huggingface.co` only serves the authenticated resolve/metadata requests and then redirects the actual file downloads to CDN hosts, with a short-lived signature embedded in the redirect URL itself. The client drops the `Authorization` header on that cross-host redirect, so neither the token nor the placeholder ever travels to the CDNs - no CDN hosts need to be allowlisted, and downloads work unchanged. Substitution happens only in HTTPS request headers toward allowed hosts - a request to any other host never receives the real token, and the proxy may reject it. See the [Secrets documentation](https://www.daytona.io/docs/en/secrets/) for the full substitution scope.
 
-Inside the sandbox, `env` shows `HF_TOKEN=dtn_secret_...`, yet Hugging Face downloads still authenticate: `huggingface_hub` sends the token as an HTTPS `Authorization` header to `huggingface.co`, where the proxy swaps in the real value. The allowlist stays that small on purpose: `huggingface.co` only serves the authenticated resolve/metadata requests and then redirects the actual file downloads to CDN hosts, with a short-lived signature embedded in the redirect URL itself. The client drops the `Authorization` header on that cross-host redirect, so neither the token nor the placeholder ever travels to the CDNs - no CDN hosts need to be allowlisted, and downloads work unchanged. Substitution happens only in HTTPS request headers toward allowed hosts - requests to any other host carry the harmless placeholder. See the [Secrets documentation](https://www.daytona.io/docs/en/secrets/) for the full substitution scope.
+Creating a Secret needs the `manage:secrets` permission (the dashboard, or an API key that has it). The `DAYTONA_API_KEY` the script runs with only needs `write:sandboxes` to attach an existing Secret.
 
 ## Configuration
 
@@ -171,7 +139,6 @@ Constants at the top of `serve_sglang.py`:
 - `SERVED_AS`: model name exposed by the API, what clients pass as `model` (default: `gpt-oss-20b`)
 - `SGLANG_IMAGE`: SGLang Docker image (default: `lmsysorg/sglang:v0.5.12.post1-cu130`)
 - `PORT`: port the server listens on (default: `8000`)
-- `TARGET`: Daytona region; `us-east-1` is currently the region for GPU sandboxes
 - `BOOT_TIMEOUT`: seconds to wait for the server to become healthy (default: `900`)
 
 When changing `MODEL`, also update the `--tool-call-parser` and `--reasoning-parser` flags: parser names must match the model family and your SGLang version, or tool calls and reasoning come back unparsed in `content`. Both flags also accept `auto` to detect the parser from the model's chat template.
@@ -180,7 +147,7 @@ GPU sandboxes are currently capped at 1 GPU each. The larger gpt-oss-120b also f
 
 ## How It Works
 
-1. **Create sandbox:** Spin up an ephemeral GPU sandbox in `us-east-1` from the official SGLang image
+1. **Create sandbox:** Spin up an ephemeral GPU sandbox in the shared `earth` GPU region from the official SGLang image
 2. **Start the server:** Run `sglang.launch_server` as a background session command; the model downloads from Hugging Face and loads onto the GPU
 3. **Wait for health:** Poll `/health_generate` (a real forward pass, not just a liveness check) through the preview URL while streaming server logs; if the server process exits, save the log locally and fail fast
 4. **Hand off:** Print `export ENDPOINT=... TOKEN=...` lines for the query scripts
