@@ -1,0 +1,31 @@
+python/claude/claude-managed-agents/.env.example
+  s_e555fee60a07e0::t_be253adfa5b239 1,28-29
+python/claude/claude-managed-agents/Dockerfile.minimal
+  s_e555fee60a07e0::t_930feb99f584bd 3,12-13
+python/claude/claude-managed-agents/README.md
+  s_e555fee60a07e0::t_78a3a425404669 5-6,9,11,17-19,29,31-37,39-43,46-48,50,70-71,122-123,127-152,155,161,165,171-172,175,180-182,198,211,216,227
+python/claude/claude-managed-agents/build_default_image.py
+  s_e555fee60a07e0::t_8ac702a300564b 5,7-10,18,30,33-35,37-44
+python/claude/claude-managed-agents/host_lib.py
+  s_e555fee60a07e0::t_3d468b88261626 24-33,37-41,45,53-60,81,93-94,107,110-111,113,128,141-144,146-148,151-163,165-206,226,286-289,298-299,323-328,345,347-348,358-359,361,367-371,375-376,409,431-432,443-444,446,506,532-534,566,570,572,650,671-673,675,679,739
+python/claude/claude-managed-agents/orchestrator_lib.py
+  s_e555fee60a07e0::t_8add4333e51394 20,325,331-352,354-356,358-393,404,432,445,466,468,484,491,494,501-503,505-506,509,515-517,519-520,530,549,555,557,560
+python/claude/claude-managed-agents/pyproject.toml
+  s_e555fee60a07e0::t_32e0bc006037db 8,25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7a48cde83d2c0033859eb88368981dd0a2220bbc",
+  "prompts": {},
+  "sessions": {
+    "s_e555fee60a07e0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d62038abcffekRj60YT2S6x6Mq",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
