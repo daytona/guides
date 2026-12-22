@@ -1,0 +1,47 @@
+python/cognition/devin-outposts/.env.example
+  s_e555fee60a07e0::t_db813a4593d610 11,18-21,28-29
+python/cognition/devin-outposts/README.md
+  s_e555fee60a07e0::t_7fb4dd70dd7bb5 3-5,10,13,15,18-20,28,46-47,60,70,92,94,96,103,109,112,116,141,144,154,156,170,183,186-187,189,207-208,219
+python/cognition/devin-outposts/devin_outposts/build_linux_image.py
+  s_e555fee60a07e0::t_9739bf0e2d4255 1,3,10,16-17,23-24,34,38,40-41,58,60,63-70,72-76,78-83
+python/cognition/devin-outposts/devin_outposts/config.py
+  s_e555fee60a07e0::t_ec50f4bb401f17 24,49,71,80,107
+python/cognition/devin-outposts/devin_outposts/connect.py
+  s_e555fee60a07e0::t_af181a732d049f 381
+python/cognition/devin-outposts/devin_outposts/orchestrator.py
+  s_e555fee60a07e0::t_d52aeafd1c68c9 17,46,54-66,73-92,268-276,383,449-450,454-455,457,460-474,479-524,528-529,534-536,546-547,658-662,687,700-701,748-752
+python/cognition/devin-outposts/devin_outposts/sandbox.py
+  s_e555fee60a07e0::t_7407839c01c989 17-18,20-21,23-24
+python/cognition/devin-outposts/devin_outposts/worker.py
+  s_e555fee60a07e0::t_a596a70f835844 1,3,31-32,34-35,56-61,91,94,109,121-124,126-136,138-141,143,152,162-163
+python/cognition/devin-outposts/devin_outposts/worker_linux.py
+  s_e555fee60a07e0::t_82111820fc14fe 4-6,155,158
+python/cognition/devin-outposts/docs/ARCHITECTURE.md
+  s_e555fee60a07e0::t_9f24fa8e54d5f9 5,23,47,62,66,97,99,101,125-126
+python/cognition/devin-outposts/pyproject.toml
+  s_e555fee60a07e0::t_644ec41cc1dc2d 12,21,27
+python/cognition/devin-outposts/tests/test_builder_review.py
+  s_e555fee60a07e0::t_fcf71af9ff97af 7-8,10-11,14-16,20-23,28,30-32,34,37-38,40-55,58-75
+python/cognition/devin-outposts/tests/test_config_review.py
+  s_e555fee60a07e0::t_baac96e0219890 58,70,79,90,94,99-101
+python/cognition/devin-outposts/tests/test_lifecycle_review.py
+  s_e555fee60a07e0::t_3236daf466f595 27,29,37,103-108,118-119,137,152-153,158,161-166,179,182,192-194,201,207,209-210,243,248,251,253-255,322,350,354,361-363,368,376,384,391-413,415-416,420
+python/cognition/devin-outposts/tests/test_orchestrator.py
+  s_e555fee60a07e0::t_d17696fdcdf66b 14-18,56-61,68,72-73,77-79,87,109,180,194,196-201,204,206-211,213-216,219-225,227-229,232,234-236,238-241,244-245,247-248,250-267
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f171efc997f636c39623c0fc662bef3b4721966f",
+  "prompts": {},
+  "sessions": {
+    "s_e555fee60a07e0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d62038abcffekRj60YT2S6x6Mq",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
