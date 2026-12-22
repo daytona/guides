@@ -1,4 +1,4 @@
-"""Run inside a Daytona v2 sandbox to call TinyFish Search, Fetch, and Web Agent.
+"""Run inside a Daytona v2 sandbox to call TinyFish TinySearch, TinyFetch, and TinyAgent.
 
 Inside the sandbox, TINYFISH_API_KEY holds an opaque Daytona secret placeholder
 rather than the real credential. Daytona's outbound HTTPS proxy replaces the
@@ -13,8 +13,36 @@ from __future__ import annotations
 import json
 import os
 import sys
+from urllib.parse import urlparse
 
 from tinyfish import TinyFish
+
+ALLOWED_DOC_HOSTS = frozenset({
+    "daytona.io",
+    "www.daytona.io",
+    "daytona.com",
+    "www.daytona.com",
+})
+DEFAULT_DOC_URL = "https://www.daytona.com/docs/secrets"
+AGENT_OUTPUT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string"},
+        "summary": {"type": "string"},
+        "key_benefit": {"type": "string"},
+    },
+    "required": ["title", "summary", "key_benefit"],
+}
+
+
+def pick_official_doc_url(results: list[dict[str, str]]) -> str:
+    """Pick the first Search result hosted on an official Daytona documentation domain."""
+    for item in results:
+        parsed = urlparse(item["url"])
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme == "https" and host in ALLOWED_DOC_HOSTS and "secrets" in parsed.path.lower():
+            return item["url"]
+    return DEFAULT_DOC_URL
 
 
 def main() -> None:
@@ -26,8 +54,8 @@ def main() -> None:
     # from the environment and sends the API key in the X-API-Key header.
     client = TinyFish()
 
-    # 1. Search (api.search.tinyfish.ai)
-    print("1/3 Searching the live web with TinyFish Search...")
+    # 1. TinySearch (api.search.tinyfish.ai)
+    print("1/3 Searching the live web with TinyFish TinySearch...")
     search_resp = client.search.query(
         query="Daytona sandbox secrets documentation",
         purpose="Find official Daytona documentation explaining how Secrets work",
@@ -40,35 +68,36 @@ def main() -> None:
     for item in top_results:
         print(f"    - {item['title']}: {item['url']}")
 
-    target_url = "https://www.daytona.com/docs/secrets"
-    for item in top_results:
-        if "daytona" in item["url"] and "secrets" in item["url"]:
-            target_url = item["url"]
-            break
+    target_url = pick_official_doc_url(top_results)
 
-    # 2. Fetch (api.fetch.tinyfish.ai)
-    print(f"\n2/3 Fetching clean markdown from {target_url} with TinyFish Fetch...")
+    # 2. TinyFetch (api.fetch.tinyfish.ai)
+    print(f"\n2/3 Fetching clean markdown from {target_url} with TinyFish TinyFetch...")
     fetch_resp = client.fetch.get_contents(
         urls=[target_url],
         format="markdown",
         purpose="Extract documentation on Daytona Secrets substitution scope",
     )
     if not fetch_resp.results:
-        raise RuntimeError(f"Fetch returned no results: {fetch_resp.errors}")
+        raise RuntimeError(f"TinyFetch returned no results: {fetch_resp.errors}")
     fetched = fetch_resp.results[0]
     fetched_text = fetched.text or ""
     print(f"    Fetched {len(fetched_text):,} characters of markdown.")
 
-    # 3. Web Agent (agent.tinyfish.ai)
-    print(f"\n3/3 Extracting structured JSON from {target_url} with TinyFish Web Agent...")
+    # 3. TinyAgent (agent.tinyfish.ai)
+    print(f"\n3/3 Extracting structured JSON from {target_url} with TinyFish TinyAgent...")
     agent_resp = client.agent.run(
         url=target_url,
         goal=(
             "Return JSON with keys 'title', 'summary' (one sentence), and "
             "'key_benefit' (one sentence) explaining how Daytona Secrets protects API keys."
         ),
+        output_schema=AGENT_OUTPUT_SCHEMA,
     )
     print(f"    Agent run {agent_resp.run_id} finished with status: {agent_resp.status}")
+    if agent_resp.status != "COMPLETED":
+        raise RuntimeError(
+            f"TinyAgent run {agent_resp.run_id} failed with status {agent_resp.status}: {agent_resp.error}"
+        )
 
     summary = {
         "search_count": len(search_resp.results),
