@@ -2,7 +2,7 @@
 
 ## Overview
 
-This example demonstrates how to build a [LangGraph](https://langchain-ai.github.io/langgraph/) **plan-and-execute** data agent that runs an end-to-end ETL + analytical-SQL workflow inside a [Daytona](https://daytona.io) sandbox. The LLM plans the work as an ordered list of atomic steps, writes Python for each step, and the sandbox executes it. The graph is hand-wired as a six-node state machine (`provision -> plan -> execute -> check -> summarize -> cleanup`). The `check` node sits between `execute` and the next stage and inspects the result: on success it routes forward (advance to the next plan step, or to `summarize` when the plan is complete), on failure it routes back to `execute` with the failing code as context so the LLM can retry. Every node and edge in the agent's control flow is explicit and inspectable.
+This example demonstrates how to build a [LangGraph](https://langchain-ai.github.io/langgraph/) **plan-and-execute** data agent that runs an end-to-end ETL + analytical-SQL workflow inside a [Daytona](https://www.daytona.com) sandbox. The LLM plans the work as an ordered list of atomic steps, writes Python for each step, and the sandbox executes it. The graph is hand-wired as a six-node state machine (`provision -> plan -> execute -> check -> summarize -> cleanup`). The `check` node sits between `execute` and the next stage and inspects the result: on success it routes forward (advance to the next plan step, or to `summarize` when the plan is complete), on failure it routes back to `execute` with the failing code as context so the LLM can retry. Every node and edge in the agent's control flow is explicit and inspectable.
 
 In this example, the agent profiles the maintenance health of the public [`langchain-ai/langgraph`](https://github.com/langchain-ai/langgraph) GitHub repository: extract issues + pull requests from the public GitHub REST API, transform and normalize them, load them into a SQLite database in the sandbox, run three analytical SQL queries, and summarize findings. The LangGraph state machine handles planning, sequential execution, per-step retries on failure, and cleanup.
 
@@ -11,7 +11,7 @@ In this example, the agent profiles the maintenance health of the public [`langc
 - **Six-node plan-and-execute state machine:** Explicit nodes for sandbox provisioning, planning, code execution, retry checking, summarization, and cleanup
 - **LLM-emitted structured plan:** The planner uses Pydantic structured output to emit an ordered `list[str]` of atomic plan steps the executor implements one at a time
 - **Per-step retry with bounded attempts:** A deterministic `check` node tracks `(attempts, max_attempts, last_error, last_code)` and routes a failing step back to `execute` with the failure context, up to `max_attempts` times before giving up
-- **Persistent interpreter context across the entire run:** Variables, imports, and files set up in one plan step are still in scope in the next (the agent uses the SDK's `code_interpreter` API, which keeps a shared interpreter context alive across calls)
+- **Persistent interpreter context across the entire run:** Variables, imports, and files set up in one plan step are still in scope in the next (the agent uses the SDK's `sandbox.run_code()`, which keeps one shared Python interpreter alive per sandbox across calls)
 - **Custom graph state beyond messages:** Demonstrates `TypedDict` state with task-specific fields (`plan`, `step_idx`, `step_outputs`, `step_codes`, `last_error`, ...), the canonical LangGraph pattern for non-chat workflows
 - **Guaranteed cleanup:** The `cleanup` node always runs after `summarize`, deleting the sandbox regardless of whether the agent succeeded or gave up
 
@@ -24,7 +24,7 @@ In this example, the agent profiles the maintenance health of the public [`langc
 
 ## Environment Variables
 
-- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
+- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.com/dashboard/keys)
 - `MODEL` (optional): The model in `provider:model` format. Defaults to `anthropic:claude-opus-4-6`
 - The API key matching your chosen provider:
   - `ANTHROPIC_API_KEY`: Required if using Anthropic models (default)
@@ -45,7 +45,7 @@ Copy `.env.example` to `.env` and fill in your API keys before running.
 2. Install dependencies:
 
    ```bash
-   pip install -U langgraph langchain langchain-anthropic "daytona[v0-sdk]==2.1.0" pydantic python-dotenv
+   pip install -U langgraph langchain langchain-anthropic "daytona==2.15.0" pydantic python-dotenv
    ```
 
 3. Set your API keys in `.env`:
@@ -74,9 +74,9 @@ Copy `.env.example` to `.env` and fill in your API keys before running.
 
 ## How It Works
 
-1. **`provision`**: `Daytona().v0.create()` provisions a fresh sandbox and stores it in graph state
+1. **`provision`**: `Daytona().v2.create_from_build(SANDBOX_IMAGE, ...)` provisions a fresh sandbox and stores it in graph state. `SANDBOX_IMAGE` is a Python 3.12 image with `ipykernel`, `requests`, `pandas`, and `matplotlib`, defined in code with `ImageBuilder`; the first run builds it (under a minute) and later runs reuse it. A `lifecycle_policy` deletes the sandbox after 30 minutes even if the run never reaches `cleanup`
 2. **`plan`**: the LLM (called via `with_structured_output(Plan)`) emits an ordered `list[str]` of plan steps into `state["plan"]`
-3. **`execute`**: given the original user request, the full plan, the current step index, all prior steps' code and stdout, and any previous-attempt error, the LLM emits Python for the current step; the graph runs it in the sandbox via `sandbox.code_interpreter.run_code(code)`, which executes inside the sandbox's persistent shared interpreter context so imports and variables from earlier steps remain in scope
+3. **`execute`**: given the original user request, the full plan, the current step index, all prior steps' code and stdout, and any previous-attempt error, the LLM emits Python for the current step; the graph runs it in the sandbox via `sandbox.run_code(code, timeout=180)`, which executes inside the sandbox's shared Python interpreter so imports and variables from earlier steps remain in scope
 4. **`check`**: deterministic. On success it advances `step_idx` and resets `attempts`. On failure it increments `attempts`. Then a conditional edge routes back to `execute` (retry or advance) or forward to `summarize` (done or gave up after `max_attempts`)
 5. **`summarize`**: the LLM reads every successful step's stdout and produces a factual natural-language answer to the user's request
 6. **`cleanup`**: `sandbox.delete()` runs unconditionally after `summarize`
@@ -87,7 +87,7 @@ The agent typically emits a 6-step plan, executes each step in the persistent in
 
 ```
 [provision] creating Daytona sandbox...
-[provision] sandbox ready (id=b9cf758d-9b93-4117-96b3-9a406c86b1b8)
+[provision] sandbox ready (id=sbx_P1nCtbmsBmxVBVw2pA7TeZ-us-east-ash-1)
 
 [plan] asking the LLM for a multi-step plan...
 [plan] 6 step(s):
@@ -135,7 +135,7 @@ Most-commented open issue:
   25 comments, opened by MarioAlessandroNapoli on 2026-04-05.
 ```
 
-The retry path still exists for genuine code failures (syntax errors, runtime exceptions, the LLM hallucinating a non-existent method, a bad SQL query). When a step fails, the `execute` node serializes `result.error` into `state["last_error"]`; `check` sees the populated error, increments `attempts`, and `route_from_check` sends control back to `execute` with the failing code and traceback included in the next prompt, up to `max_attempts` times.
+The retry path still exists for genuine code failures (syntax errors, runtime exceptions, the LLM hallucinating a non-existent method, a bad SQL query). When a step fails (`result.error` is set, or the run does not exit cleanly: a non-zero exit code or a `result.process.reason` other than `exited`, for example when the 180-second timeout interrupts it), the `execute` node stores the failure details in `state["last_error"]`: the error and its traceback when the run reports one, otherwise the process reason, exit code, and the end of stderr. `check` sees the populated error, increments `attempts`, and `route_from_check` sends control back to `execute` with the failing code and those details in the next prompt, up to `max_attempts` times.
 
 ## License
 
@@ -144,4 +144,4 @@ See the main project LICENSE file for details.
 ## References
 
 - [LangGraph](https://langchain-ai.github.io/langgraph/)
-- [Daytona](https://daytona.io)
+- [Daytona](https://www.daytona.com/docs)

@@ -15,13 +15,18 @@ from langgraph.graph import END, START, StateGraph  # pylint: disable=import-err
 from pydantic import BaseModel, Field  # pylint: disable=import-error
 
 from daytona import Daytona
-from daytona.v0 import Sandbox
+from daytona.v2 import ImageBuilder, Sandbox
 
 load_dotenv()
 
 # "provider:model" string, e.g. "fireworks:accounts/fireworks/models/kimi-k2p6".
 # See the README for supported providers and their API keys.
 MODEL = os.environ.get("MODEL", "anthropic:claude-opus-4-6")
+
+# The sandbox image: Python with the packages the generated code typically uses. ipykernel lets
+# Daytona's code interpreter run on this Python directly. The first run builds the image (under a
+# minute); later runs reuse it.
+SANDBOX_IMAGE = ImageBuilder.debian_slim("3.12").pip_install("ipykernel", "requests", "pandas", "matplotlib")
 
 USER_REQUEST = """Profile the maintenance health of the public GitHub repository `langchain-ai/langgraph`.
 
@@ -121,7 +126,11 @@ def build_graph(model: BaseChatModel):
 
     def provision(state: AgentState) -> dict:
         print("\n[provision] creating Daytona sandbox...")
-        sandbox = Daytona().v0.create()
+        sandbox = Daytona().v2.create_from_build(
+            SANDBOX_IMAGE,
+            # Delete the sandbox after 30 minutes, even if the cleanup node never runs
+            lifecycle_policy={"timeout_seconds": 30 * 60, "on_timeout": "delete"},
+        )
         print(f"[provision] sandbox ready (id={sandbox.id})")
         return {"sandbox": sandbox}
 
@@ -179,11 +188,21 @@ def build_graph(model: BaseChatModel):
 
         sandbox = state["sandbox"]
         assert sandbox is not None, "sandbox missing from state"
-        result = sandbox.code_interpreter.run_code(code, timeout=180)
-        stdout = result.stdout or ""
+        # Runs share one Python interpreter per sandbox, so prior steps' state stays in scope
+        result = sandbox.run_code(code, timeout=180)
+        stdout = result.logs.stdout
 
-        if result.error is not None:
-            err = f"{result.error.name}: {result.error.value}\n{result.error.traceback}".strip()
+        # exit_code is only set when the sandbox reports one, so judge the run by its reason
+        process = result.process
+        process_failed = process.reason != "exited" or process.exit_code not in (0, None)
+        if result.error is not None or process_failed:
+            if result.error is not None:
+                err = f"{result.error.name}: {result.error.value}\n" + "\n".join(result.error.traceback)
+            else:
+                # e.g. the timeout interrupted the run (stderr ends with KeyboardInterrupt);
+                # keep the end of stderr, where the reason is, within the retry prompt's limit
+                err = f"Run failed ({process.reason}, exit code {process.exit_code}):\n{result.logs.stderr[-1200:]}"
+            err = err.strip()
             print(f"[execute] step FAILED:\n{err[:400]}")
             return {"last_error": err, "last_code": code}
 
