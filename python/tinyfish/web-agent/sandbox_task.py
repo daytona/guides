@@ -1,8 +1,10 @@
 """Run inside a Daytona v2 sandbox to call TinyFish TinySearch, TinyFetch, and TinyAgent.
 
 Inside the sandbox, TINYFISH_API_KEY holds an opaque Daytona secret placeholder
-rather than the real credential. Daytona's outbound HTTPS proxy replaces the
-placeholder in the X-API-Key header only for the allowed TinyFish API hosts:
+rather than the real credential. The real key never appears in the sandbox's
+environment, files, logs, or snapshots. Daytona's outbound HTTPS proxy replaces
+the placeholder anywhere in an HTTPS request (URL, headers, or body) sent to
+the allowed TinyFish API hosts, so the real key is only ever sent to:
   - api.search.tinyfish.ai
   - api.fetch.tinyfish.ai
   - agent.tinyfish.ai
@@ -30,8 +32,10 @@ AGENT_OUTPUT_SCHEMA = {
         "title": {"type": "string"},
         "summary": {"type": "string"},
         "key_benefit": {"type": "string"},
+        "outcome": {"type": "string", "enum": ["success", "failed"]},
+        "failure_reason": {"type": "string"},
     },
-    "required": ["title", "summary", "key_benefit"],
+    "required": ["title", "summary", "key_benefit", "outcome"],
 }
 
 
@@ -89,7 +93,11 @@ def main() -> None:
         url=target_url,
         goal=(
             "Return JSON with keys 'title', 'summary' (one sentence), and "
-            "'key_benefit' (one sentence) explaining how Daytona Secrets protects API keys."
+            "'key_benefit' (one sentence) explaining how Daytona Secrets protects API keys, "
+            "plus 'outcome' and 'failure_reason'. Set 'outcome' to 'success' only if this page "
+            "itself loaded and the requested fields were extracted from it; otherwise set it to "
+            "'failed' and explain why in 'failure_reason' (for example a blocked, login, error, "
+            "or unreachable page). Do not answer from other pages or from web search."
         ),
         output_schema=AGENT_OUTPUT_SCHEMA,
     )
@@ -97,6 +105,14 @@ def main() -> None:
     if agent_resp.status != "COMPLETED":
         raise RuntimeError(
             f"TinyAgent run {agent_resp.run_id} failed with status {agent_resp.status}: {agent_resp.error}"
+        )
+    # COMPLETED only means the run finished, not that TinyAgent met the goal
+    # (a blocked or login page can still return COMPLETED with placeholder data).
+    agent_result = agent_resp.result if isinstance(agent_resp.result, dict) else {}
+    if agent_result.get("outcome") != "success":
+        raise RuntimeError(
+            f"TinyAgent run {agent_resp.run_id} completed but did not meet the goal: "
+            f"{agent_result.get('failure_reason') or 'no success outcome reported'}"
         )
 
     summary = {

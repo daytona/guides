@@ -1,11 +1,11 @@
 # TinyFish Web Agent on Daytona v2
 
-Give your [Daytona](https://www.daytona.io) v2 sandboxes the full live web stack - TinySearch, TinyFetch, and TinyAgent - through a single [TinyFish](https://tinyfish.ai/?utm_source=daytona&utm_medium=partner&utm_campaign=daytona_guide) API key that **never enters the sandbox**.
+Give your [Daytona](https://www.daytona.io) v2 sandboxes the full live web stack - TinySearch, TinyFetch, and TinyAgent - through a single [TinyFish](https://tinyfish.ai/?utm_source=daytona&utm_medium=partner&utm_campaign=daytona_guide) API key whose **real value never appears inside the sandbox**.
 
 ## Why Daytona v2 + TinyFish
 
 - **One key, full web stack:** Instead of wiring separate vendors for search, page extraction, and managed browsers, one `TINYFISH_API_KEY` covers TinySearch (`api.search.tinyfish.ai`), TinyFetch (`api.fetch.tinyfish.ai`), and TinyAgent (`agent.tinyfish.ai`). TinySearch and TinyFetch are free on the Hobby plan up to a daily allowance with no credit card required.
-- **Zero-key-exposure security:** `main.py` stores `TINYFISH_API_KEY` in **Daytona Secrets** scoped strictly to TinyFish's three API hosts. Inside the sandbox, the environment variable holds an opaque placeholder. Daytona's outbound HTTPS proxy substitutes the real `X-API-Key` header only on requests to those three domains - so even if an untrusted webpage attempts prompt injection, the sandbox never sees your real key.
+- **Key kept out of the sandbox:** `main.py` stores `TINYFISH_API_KEY` in **Daytona Secrets** scoped to TinyFish's three API hosts. Inside the sandbox, the environment variable holds an opaque placeholder, so the real key never appears in the sandbox's environment, files, logs, or snapshots. Daytona's outbound HTTPS proxy substitutes the real key anywhere in an HTTPS request (URL, headers, or body) only when that request goes to one of those three hosts, so the real key is only ever sent to TinyFish. Because TinyFetch and TinyAgent fetch URLs supplied in the request, use a dedicated TinyFish key with wallet auto-reload turned off, or set an org spend cap, to limit the damage if an agent is hijacked.
 - **Real browser automation on JS-heavy sites:** TinyAgent runs in managed cloud browsers to navigate dynamic sites, complete multi-step flows, and return structured JSON against a schema.
 
 ## How it works

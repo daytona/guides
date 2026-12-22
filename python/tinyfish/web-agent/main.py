@@ -1,7 +1,7 @@
 """Create a Daytona v2 sandbox with a host-scoped TinyFish Secret and run TinySearch, TinyFetch, and TinyAgent.
 
 The real TINYFISH_API_KEY is stored in Daytona Secrets with an explicit host
-allowlist and is never written into the sandbox environment, filesystem, or logs.
+allowlist and never appears in the sandbox environment, filesystem, logs, or snapshots.
 """
 
 from __future__ import annotations
