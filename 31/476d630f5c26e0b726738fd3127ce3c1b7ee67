@@ -1,0 +1,39 @@
+typescript/convex/ai-app-builder/.env.example
+  s_96014439901506::t_351314b6bdc299 5,11-13
+typescript/convex/ai-app-builder/README.md
+  s_96014439901506::t_70a11aa224bab7 3,5-8,32,89,93-94,96-99,107
+typescript/convex/ai-app-builder/convex/builder.ts
+  s_96014439901506::t_a2bf695d21d3c7 8,74-75,77-78,80,139,143,167-174
+typescript/convex/ai-app-builder/convex/convex.config.ts
+  s_96014439901506::t_c8f430dc5c31c1 7
+typescript/convex/ai-app-builder/convex/scaffold.ts
+  s_96014439901506::t_e023bf7b868f86 7-8,11-13
+typescript/convex/ai-app-builder/package-lock.json
+  s_01f40716850ee6::t_47bfefb2228f06 12,377-379
+typescript/convex/ai-app-builder/package.json
+  s_96014439901506::t_11be1987a512b7 18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "31476d630f5c26e0b726738fd3127ce3c1b7ee67",
+  "prompts": {},
+  "sessions": {
+    "s_01f40716850ee6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d620379bdffe2SbbaB7KLk0v4S",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    },
+    "s_96014439901506": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d62039f10ffe5XKxXbDbvKlv0O",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
