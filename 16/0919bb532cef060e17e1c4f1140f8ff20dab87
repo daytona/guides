@@ -1,0 +1,23 @@
+python/notte/browser-testing/README.md
+  s_01f40716850ee6::t_a11f2f205b44a9 12,24,62-63,70-74,78
+python/notte/browser-testing/browser_test.py
+  s_01f40716850ee6::t_e678663a1f076f 15,58,60-65,67,74,79,101,131-135,144
+python/notte/browser-testing/pyproject.toml
+  s_01f40716850ee6::t_3563c05178062f 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "160919bb532cef060e17e1c4f1140f8ff20dab87",
+  "prompts": {},
+  "sessions": {
+    "s_01f40716850ee6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d620379bdffe2SbbaB7KLk0v4S",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
