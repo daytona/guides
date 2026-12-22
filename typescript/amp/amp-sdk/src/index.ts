@@ -4,7 +4,7 @@
  */
 
 import { Daytona } from '@daytona/sdk'
-import { Sandbox } from '@daytona/sdk/v0'
+import { Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
 import * as readline from 'readline'
 import { AmpSession } from './session.js'
@@ -43,7 +43,10 @@ async function main() {
   let sandbox: Sandbox | undefined
 
   // Reusable cleanup handler to delete the sandbox on exit
+  let exiting = false
   const cleanup = async () => {
+    if (exiting) return
+    exiting = true
     try {
       console.log('\nCleaning up...')
       if (sandbox) await sandbox.delete()
@@ -55,10 +58,17 @@ async function main() {
   }
 
   try {
-    // Create a new Daytona sandbox with Amp API key
+    // Create a new Daytona sandbox with Amp API key. The Amp CLI is installed with npm
+    // and the default sandbox image has no Node.js, so the sandbox boots from the
+    // official Node.js image. Pulling the same reference again returns the image
+    // already registered, so the pull is quick after the first run.
     console.log('Creating sandbox...')
-    sandbox = await daytona.v0.create({
-      envVars: { AMP_API_KEY: process.env.SANDBOX_AMP_API_KEY },
+    const image = await daytona.v2.images.pull('node:22-bookworm')
+    sandbox = await daytona.v2.create(image.id, {
+      env: { AMP_API_KEY: process.env.SANDBOX_AMP_API_KEY },
+      // Delete the sandbox one hour after creation, even if this script never
+      // cleans up. Raise timeoutSeconds for longer sessions.
+      lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete' },
     })
     const activeSandbox = sandbox
 
@@ -67,51 +77,70 @@ async function main() {
 
     // Install Amp CLI in the sandbox
     console.log('Installing Amp CLI...')
-    const installResult = await sandbox.process.executeCommand('npm install -g @sourcegraph/amp')
+    const installResult = await sandbox.exec('npm install -g @ampcode/cli')
     if (installResult.exitCode !== 0) {
-      throw new Error('Error installing Amp CLI: ' + installResult.result)
+      throw new Error('Error installing Amp CLI: ' + installResult.output)
     }
 
     // Daytona-aware system prompt.
     // We ask Amp to write server commands to start.sh instead of running them directly,
     // because background server commands in Amp execute mode can block/hang the turn.
-    const previewLink = await sandbox.getPreviewLink(1234)
+    const previewLink = await sandbox.ports.previewLink(1234)
     const previewUrlPattern = previewLink.url.replace(/1234/, '{PORT}')
+    // Amp works in the sandbox user's home directory (/root for the default root user)
+    const home = (await sandbox.exec('printf %s "$HOME"')).stdout
     const defaultSystemPrompt = [
       'You are running in a Daytona sandbox.',
-      `When running services on localhost, they will be accessible as: ${previewUrlPattern}`,
+      'Run services on a port between 3000 and 9999.',
+      // Preview requests reach the server through the sandbox network with an internal
+      // Host header, so a server bound to localhost or one that checks the host rejects them.
+      'Bind servers to 0.0.0.0, not localhost or 127.0.0.1, and make dev servers that check the Host header accept any host.',
+      'For Vite, add server: { host: "0.0.0.0", allowedHosts: true } to the existing vite.config.* file, keeping its other settings, or create a vite.config.js with it if there is none, since Vite has no command-line flag for allowedHosts.',
+      `When running services, they will be accessible as: ${previewUrlPattern}`,
       'When you need to start a server, DO NOT run it directly.',
-      'Instead, write only the server start command to /home/daytona/start.sh (one command, no markdown).',
+      `Instead, write only the server start command to ${home}/start.sh (one command, no markdown).`,
       'After writing the start command, provide the preview URL to the user.',
       'Start the conversation with a greeting and ask the user what they would like to do.',
     ].join(' ')
 
-    const ampSession = new AmpSession(activeSandbox)
+    const ampSession = new AmpSession(activeSandbox, home)
     await ampSession.initialize({
       systemPrompt: defaultSystemPrompt,
     })
-    const serverSessions: string[] = []
+
+    // Expose the port a new server listens on, so the preview URL Amp shares opens
+    // (privately: the browser asks you to sign in to Daytona). A server takes a moment
+    // to start listening, so keep checking for up to 10 seconds.
+    const exposedPorts = new Set<number>()
+    const exposeServerPorts = async () => {
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const { items: listeningPorts } = await activeSandbox.ports.list()
+        const newPorts = listeningPorts.filter((port) => port >= 3000 && port <= 9999 && !exposedPorts.has(port))
+        for (const port of newPorts) {
+          await activeSandbox.ports.expose(port)
+          exposedPorts.add(port)
+        }
+        if (newPorts.length > 0) return
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+      }
+    }
 
     const startServerFromScript = async () => {
-      // Only run when Amp has produced a start script for this turn.
-      const startScriptCheck = await activeSandbox.process.executeCommand('test -f /home/daytona/start.sh')
-      if (startScriptCheck.exitCode !== 0) {
+      // Only run when Amp has produced a start script for this turn. Moving it out of
+      // the way claims it, so a later turn doesn't start the same server again.
+      const startScript = `/tmp/amp-start-${Date.now()}.sh`
+      const claim = await activeSandbox.exec(`mv ${home}/start.sh ${startScript}`)
+      if (claim.exitCode !== 0) {
         return
       }
 
-      const startScriptContents = (await activeSandbox.fs.downloadFile('/home/daytona/start.sh')).toString('utf-8')
+      const startScriptContents = await activeSandbox.fs.readText(startScript)
       const clippedStartScript = formatCommandPreview(startScriptContents)
-      console.log(`Running \`${clippedStartScript}\` via session command...`)
+      console.log(`Running \`${clippedStartScript}\` in the background...`)
       // Execute server startup outside Amp so long-running/background commands
       // do not keep the Amp response from completing.
-      const sessionId = `amp-server-session-${Date.now()}`
-      await activeSandbox.process.createSession(sessionId)
-      serverSessions.push(sessionId)
-
-      await activeSandbox.process.executeSessionCommand(sessionId, {
-        command: 'cd /home/daytona && chmod +x start.sh && ./start.sh',
-        runAsync: true,
-      })
+      await activeSandbox.process.start(`bash ${startScript}`, { cwd: home })
+      await exposeServerPorts()
     }
 
     // Set up readline interface for user input
@@ -119,10 +148,12 @@ async function main() {
 
     // Enhanced cleanup handler to also cleanup the PTY session
     const cleanupWithSession = async () => {
+      if (exiting) return
+      exiting = true
       try {
         console.log('\nCleaning up...')
         await ampSession.cleanup()
-        await Promise.allSettled(serverSessions.map((id) => activeSandbox.process.deleteSession(id)))
+        // Deleting the sandbox also stops the servers started from Amp's start scripts
         if (sandbox) await sandbox.delete()
       } catch (e) {
         console.error('Error during cleanup:', e)
@@ -145,6 +176,9 @@ async function main() {
       }
     }
   } catch (error) {
+    // Deleting the sandbox on Ctrl+C also closes the PTY of a turn in flight; the
+    // cleanup already under way exits.
+    if (exiting) return
     console.error(error)
     if (sandbox) await sandbox.delete()
     process.exit(1)
