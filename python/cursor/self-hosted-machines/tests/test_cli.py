@@ -5,7 +5,7 @@ import unittest
 from contextlib import ExitStack
 from unittest.mock import patch
 
-from cursor_self_hosted import build_snapshot as build_snapshot_module
+from cursor_self_hosted import build_image as build_image_module
 from cursor_self_hosted import monitor as monitor_module
 from cursor_self_hosted import spawn as spawn_module
 
@@ -19,9 +19,9 @@ ENTRY_POINTS = (
         "from_env",
     ),
     (
-        "build-cursor-self-hosted-snapshot",
-        build_snapshot_module,
-        build_snapshot_module,
+        "build-cursor-self-hosted-image",
+        build_image_module,
+        build_image_module,
         "load_dotenv",
     ),
 )

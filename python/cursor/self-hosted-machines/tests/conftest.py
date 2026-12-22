@@ -7,7 +7,7 @@ import pytest
 def valid_env() -> dict[str, str]:
     return {
         "DAYTONA_API_KEY": "daytona-key-test",
-        "SNAPSHOT_NAME": "snapshot-test",
+        "IMAGE_NAME": "image-test",
         "CURSOR_API_KEY": "cursor-key-test",
         "CURSOR_AGENT_WORKER_ID": "worker-123",
         "CURSOR_POOL": "pool-test",

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one real Cursor request through one Daytona sandbox class."""
+"""Run one real Cursor request through one Daytona Linux sandbox."""
 
 from __future__ import annotations
 
@@ -22,37 +22,17 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from daytona import (
-    Daytona,
-    DaytonaConfig,
-)
-from daytona.v0 import (
-    CreateSandboxFromSnapshotParams,
-    ListSandboxesQuery,
-)
+from daytona import Daytona
 
-from cursor_self_hosted.config import Config, worker_environment
+from cursor_self_hosted.config import WORKER_DIRECTORY, Config, worker_environment
 from cursor_self_hosted.spawn import _parse_worker_pid, start_monitor
-from cursor_self_hosted.worker_windows import (
-    WINDOWS_AGENT_INDEX_PATH,
-    WINDOWS_LAUNCH_CONFIG_PATH,
-    WINDOWS_WORKER_PID_PATH,
-    WINDOWS_WORKER_STDERR_PATH,
-    WINDOWS_WORKER_STDOUT_PATH,
-    WINDOWS_WORKSPACE_PATH,
-    _bootstrap_launcher,
-    powershell_encoded,
-    windows_inspection_command,
-)
 
 TERMINAL_RUN_STATES = {"FINISHED", "ERROR", "CANCELLED", "EXPIRED"}
-LINUX_MARKER_PATH = "/home/daytona/workspace/.cursor-self-hosted-live-marker.txt"
-WINDOWS_MARKER_PATH = r"C:\cursor\workspace\.cursor-self-hosted-live-marker.txt"
+LINUX_MARKER_PATH = f"{WORKER_DIRECTORY}/.cursor-self-hosted-live-marker.txt"
 LINUX_PID_PATH = "/tmp/cursor-self-hosted/worker.pid"
 LINUX_WORKER_LOG_PATH = "/tmp/cursor-self-hosted/worker.log"
 DEFAULT_REPO_URL = "https://github.com/daytona/guides"
 DEFAULT_REPO_REF = "main"
-WINDOWS_GIT_PATH = r"C:\Program Files\Git\cmd\git.exe"
 POLL_SECONDS = 3.0
 # Cursor checks repository access with GitHub before it answers this call.
 # Retrying it could create duplicate agents, so allow a slow answer instead.
@@ -68,21 +48,14 @@ def positive_int(value: str) -> int:
 
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(
-        description="Run one real Cursor request in one Daytona sandbox class.",
+        description="Run one real Cursor request in one Daytona Linux sandbox.",
         epilog=(
             "Example:\n"
-            "  python tests/live_e2e.py --sandbox-class linux-vm "
-            "--target eu-central-1 --snapshot cursor-self-hosted-linux-vm-abcd1234"
+            "  python tests/live_e2e.py --image cursor-self-hosted-linux-abcd1234"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    result.add_argument(
-        "--sandbox-class",
-        choices=("container", "linux-vm", "windows"),
-        required=True,
-    )
-    result.add_argument("--target", required=True)
-    result.add_argument("--snapshot", required=True)
+    result.add_argument("--image", required=True)
     result.add_argument(
         "--cursor-mode",
         choices=("machine", "team-pool"),
@@ -270,11 +243,6 @@ def is_not_found(error: BaseException) -> bool:
     return 404 in _error_status_codes(error)
 
 
-def is_guest_unreachable(error: BaseException) -> bool:
-    """The Daytona toolbox proxy answers 502-504 until a VM guest finishes booting."""
-    return bool({502, 503, 504} & _error_status_codes(error))
-
-
 def decode_text(content: object) -> str:
     if isinstance(content, bytes):
         if content[:2] in (b"\xff\xfe", b"\xfe\xff"):
@@ -284,9 +252,11 @@ def decode_text(content: object) -> str:
 
 
 def find_sandbox(daytona: Daytona, route_name: str) -> Any | None:
+    # Search can lag behind a new sandbox; the caller polls.
     sandboxes = list(
-        daytona.v0.list(
-            ListSandboxesQuery(labels={"cursor.pool": route_name})
+        daytona.v2.search_iter(
+            labels={"cursor.pool": route_name},
+            states=["creating", "starting", "started"],
         )
     )
     if not sandboxes:
@@ -297,46 +267,23 @@ def find_sandbox(daytona: Daytona, route_name: str) -> Any | None:
     return sandboxes[0]
 
 
-def marker_path(sandbox_class: str) -> str:
-    return WINDOWS_MARKER_PATH if sandbox_class == "windows" else LINUX_MARKER_PATH
-
-
-def read_marker(
-    sandbox: Any,
-    sandbox_class: str,
-    *,
-    guest_may_be_booting: bool = False,
-) -> str | None:
-    path = marker_path(sandbox_class)
-    if sandbox_class == "windows":
-        path = path.replace("\\", "/")
+def read_marker(sandbox: Any) -> str | None:
     try:
-        return decode_text(sandbox.fs.download_file(path)).strip()
+        return decode_text(sandbox.fs.read_bytes(LINUX_MARKER_PATH)).strip()
     except Exception as error:
         if is_not_found(error) or isinstance(error, FileNotFoundError):
-            return None
-        if guest_may_be_booting and is_guest_unreachable(error):
             return None
         raise
 
 
-def read_pid(sandbox: Any, sandbox_class: str) -> str:
-    path = WINDOWS_WORKER_PID_PATH if sandbox_class == "windows" else LINUX_PID_PATH
-    if sandbox_class == "windows":
-        path = path.replace("\\", "/")
-    value = decode_text(sandbox.fs.download_file(path)).strip()
+def read_pid(sandbox: Any) -> str:
+    value = decode_text(sandbox.fs.read_bytes(LINUX_PID_PATH)).strip()
     if not value.isdigit() or int(value) <= 0:
         raise RuntimeError(f"Worker PID file contains {value!r}")
     return value
 
 
-def worker_is_live(sandbox: Any, sandbox_class: str, pid: str) -> bool:
-    if sandbox_class == "windows":
-        response = sandbox.process.exec(windows_inspection_command(pid), timeout=30)
-        return (
-            getattr(response, "exit_code", 1) == 0
-            and "running" in str(getattr(response, "result", "")).lower()
-        )
+def worker_is_live(sandbox: Any, pid: str) -> bool:
     inner = (
         f"pid={pid}; "
         'kill -0 "$pid" 2>/dev/null; '
@@ -346,18 +293,12 @@ def worker_is_live(sandbox: Any, sandbox_class: str, pid: str) -> bool:
         'test "$state" != Z'
     )
     command = f"sh -c {shlex.quote(inner)}"
-    response = sandbox.process.exec(command, timeout=30)
+    response = sandbox.exec(command, timeout=30)
     return getattr(response, "exit_code", 1) == 0
 
 
-def stop_worker(sandbox: Any, sandbox_class: str, pid: str) -> None:
-    if sandbox_class == "windows":
-        command = powershell_encoded(
-            f"Stop-Process -Id {pid} -Force -ErrorAction Stop"
-        )
-    else:
-        command = f"sh -c 'kill {pid}'"
-    response = sandbox.process.exec(command, timeout=30)
+def stop_worker(sandbox: Any, pid: str) -> None:
+    response = sandbox.exec(f"sh -c 'kill {pid}'", timeout=30)
     if getattr(response, "exit_code", 1) != 0:
         raise RuntimeError(f"Failed to stop worker PID {pid}")
 
@@ -365,11 +306,13 @@ def stop_worker(sandbox: Any, sandbox_class: str, pid: str) -> None:
 def wait_for_deletion(daytona: Daytona, sandbox_id: str, deadline: float) -> None:
     while time.monotonic() < deadline:
         try:
-            daytona.v0.get(sandbox_id)
+            sandbox = daytona.v2.get(sandbox_id)
         except Exception as error:
             if is_not_found(error):
                 return
             raise
+        if str(sandbox.state) in {"destroying", "destroyed"}:
+            return
         time.sleep(POLL_SECONDS)
     raise TimeoutError(f"Sandbox {sandbox_id} was not deleted after worker exit")
 
@@ -411,7 +354,7 @@ def cleanup_with_retries(
 def delete_sandbox_and_wait(daytona: Daytona, sandbox: Any) -> None:
     sandbox_id = str(sandbox.id)
     try:
-        daytona.v0.delete(sandbox, timeout=300)
+        daytona.v2.delete(sandbox, timeout=300)
     except Exception as error:
         if is_not_found(error):
             return
@@ -423,21 +366,12 @@ def delete_sandbox_and_wait(daytona: Daytona, sandbox: Any) -> None:
     )
 
 
-def machine_worker_command(
-    config: Config,
-    route_name: str,
-    sandbox_class: str,
-) -> list[str]:
-    if sandbox_class == "windows":
-        command = [WINDOWS_AGENT_INDEX_PATH, "worker"]
-        worker_directory = WINDOWS_WORKSPACE_PATH
-    else:
-        command = ["/usr/local/bin/agent", "worker"]
-        worker_directory = "/home/daytona/workspace"
+def machine_worker_command(config: Config, route_name: str) -> list[str]:
+    command = ["/usr/local/bin/agent", "worker"]
     command.extend(
         (
             "--worker-dir",
-            worker_directory,
+            WORKER_DIRECTORY,
             "--management-addr",
             "0.0.0.0:8080",
             "--name",
@@ -470,26 +404,12 @@ def linux_machine_launch_command(command: list[str]) -> str:
     return f"sh -c {shlex.quote(inner)}"
 
 
-def worker_diagnostics(
-    sandbox: Any,
-    sandbox_class: str,
-    secrets_to_redact: tuple[str, ...],
-) -> str:
-    paths = (
-        (
-            WINDOWS_WORKER_STDERR_PATH,
-            WINDOWS_WORKER_STDOUT_PATH,
-            r"C:\ProgramData\cursor-self-hosted\checkout.log",
-        )
-        if sandbox_class == "windows"
-        else (LINUX_WORKER_LOG_PATH, "/tmp/cursor-self-hosted/checkout.log")
-    )
+def worker_diagnostics(sandbox: Any, secrets_to_redact: tuple[str, ...]) -> str:
+    paths = (LINUX_WORKER_LOG_PATH, "/tmp/cursor-self-hosted/checkout.log")
     tails: list[str] = []
     for path in paths:
-        if sandbox_class == "windows":
-            path = path.replace("\\", "/")
         try:
-            candidate = decode_text(sandbox.fs.download_file(path))
+            candidate = decode_text(sandbox.fs.read_bytes(path))
         except Exception:
             continue
         if candidate.strip():
@@ -500,38 +420,25 @@ def worker_diagnostics(
     return output
 
 
-def cloned_repository_origins(sandbox: Any, sandbox_class: str) -> list[str]:
+def cloned_repository_origins(sandbox: Any) -> list[str]:
     """Return credential-free origin URLs of checked-out repositories.
 
     Only repositories with a resolvable HEAD count: the spawn command seeds
     `origin` before the worker starts, so an origin alone does not prove that
     the sessionStart hook fetched and checked out the requested ref.
     """
-    if sandbox_class == "windows":
-        script = (
-            "$ProgressPreference = 'SilentlyContinue'; "
-            f"$roots = @(Get-Item -LiteralPath '{WINDOWS_WORKSPACE_PATH}') + "
-            f"@(Get-ChildItem -LiteralPath '{WINDOWS_WORKSPACE_PATH}' -Directory); "
-            "foreach ($root in $roots) { "
-            f"& '{WINDOWS_GIT_PATH}' -C $root.FullName rev-parse --verify --quiet HEAD *> $null; "
-            "if ($LASTEXITCODE -eq 0) { "
-            f"& '{WINDOWS_GIT_PATH}' -C $root.FullName remote get-url origin }} }}; "
-            "exit 0"
-        )
-        response = sandbox.process.exec(powershell_encoded(script), timeout=60)
-    else:
-        listing = (
-            "for d in /home/daytona/workspace /home/daytona/workspace/*/; do "
-            'git -C "$d" rev-parse --verify --quiet HEAD >/dev/null 2>&1 '
-            '&& git -C "$d" remote get-url origin; done; true'
-        )
-        response = sandbox.process.exec(f"sh -c {shlex.quote(listing)}", timeout=60)
+    listing = (
+        f"for d in {WORKER_DIRECTORY} {WORKER_DIRECTORY}/*/; do "
+        'git -C "$d" rev-parse --verify --quiet HEAD >/dev/null 2>&1 '
+        '&& git -C "$d" remote get-url origin; done; true'
+    )
+    response = sandbox.exec(f"sh -c {shlex.quote(listing)}", timeout=60)
     if getattr(response, "exit_code", 1) != 0:
-        detail = str(getattr(response, "result", ""))[-2000:]
+        detail = str(getattr(response, "output", ""))[-2000:]
         raise RuntimeError(f"Failed to list cloned repositories: {detail}")
     return sorted(
         strip_url_credentials(line.strip())
-        for line in decode_text(getattr(response, "result", "")).splitlines()
+        for line in decode_text(getattr(response, "stdout", "")).splitlines()
         if line.strip()
     )
 
@@ -547,106 +454,55 @@ def strip_url_credentials(url: str) -> str:
     return url.removesuffix(".git").rstrip("/")
 
 
-def prepare_machine_workspace(
-    sandbox: Any,
-    sandbox_class: str,
-    *,
-    repo_url: str,
-    repo_ref: str,
-) -> None:
-    if sandbox_class == "windows":
-        script = (
-            "$ErrorActionPreference = 'Stop'; "
-            f"Set-Location -LiteralPath '{WINDOWS_WORKSPACE_PATH}'; "
-            f"& '{WINDOWS_GIT_PATH}' clone --depth 1 --branch "
-            f"'{repo_ref}' '{repo_url}' .; "
-            "if ($LASTEXITCODE -ne 0) { throw 'git clone failed' }; "
-            "Add-Content -LiteralPath '.git\\info\\exclude' "
-            "-Value '.cursor-self-hosted-live-marker.txt'"
-        )
-        response = sandbox.process.exec(powershell_encoded(script), timeout=180)
-    else:
-        clone = shlex.join(
-            [
-                "git",
-                "clone",
-                "--depth",
-                "1",
-                "--branch",
-                repo_ref,
-                repo_url,
-                ".",
-            ]
-        )
-        exclude_command = (
-            f"printf '%s\\n' {shlex.quote('.cursor-self-hosted-live-marker.txt')} "
-            ">> .git/info/exclude"
-        )
-        response = sandbox.process.exec(
-            f"sh -c {shlex.quote(f'{clone} && {exclude_command}')}",
-            cwd="/home/daytona/workspace",
-            timeout=180,
-        )
+def prepare_machine_workspace(sandbox: Any, *, repo_url: str, repo_ref: str) -> None:
+    clone = shlex.join(
+        [
+            "git",
+            "clone",
+            "--depth",
+            "1",
+            "--branch",
+            repo_ref,
+            repo_url,
+            ".",
+        ]
+    )
+    exclude_command = (
+        f"printf '%s\\n' {shlex.quote('.cursor-self-hosted-live-marker.txt')} "
+        ">> .git/info/exclude"
+    )
+    response = sandbox.exec(
+        f"sh -c {shlex.quote(f'{clone} && {exclude_command}')}",
+        cwd=WORKER_DIRECTORY,
+        timeout=180,
+    )
     if getattr(response, "exit_code", 1) != 0:
-        detail = str(getattr(response, "result", ""))[-2000:]
+        detail = str(getattr(response, "output", ""))[-2000:]
         raise RuntimeError(f"Failed to prepare the machine workspace: {detail}")
 
 
-def start_machine_worker_process(
-    sandbox: Any,
-    config: Config,
-    route_name: str,
-    sandbox_class: str,
-) -> str:
-    command = machine_worker_command(config, route_name, sandbox_class)
-    if sandbox_class == "windows":
-        launch_config = {
-            "environment": worker_environment(config),
-            "arguments": subprocess.list2cmdline(command),
-        }
-        sandbox.fs.upload_file(
-            json.dumps(launch_config, sort_keys=True).encode("utf-8"),
-            WINDOWS_LAUNCH_CONFIG_PATH,
-        )
-        try:
-            response = sandbox.process.exec(
-                _bootstrap_launcher(),
-                timeout=config.sandbox_launch_timeout_seconds,
-            )
-        except Exception:
-            response = None
-        if response is not None and getattr(response, "exit_code", 1) != 0:
-            raise RuntimeError("Windows machine worker bootstrap failed")
-        pid: str | None = None
-    else:
-        response = sandbox.process.exec(
-            linux_machine_launch_command(command),
-            cwd="/home/daytona/workspace",
-            env=worker_environment(config),
-            timeout=config.sandbox_launch_timeout_seconds,
-        )
-        if getattr(response, "exit_code", 1) != 0:
-            raise RuntimeError("Linux machine worker failed to launch")
-        pid = _parse_worker_pid(getattr(response, "result", ""))
+def start_machine_worker_process(sandbox: Any, config: Config, route_name: str) -> str:
+    command = machine_worker_command(config, route_name)
+    response = sandbox.exec(
+        linux_machine_launch_command(command),
+        cwd=WORKER_DIRECTORY,
+        env=worker_environment(config),
+        timeout=config.sandbox_launch_timeout_seconds,
+    )
+    if getattr(response, "exit_code", 1) != 0:
+        raise RuntimeError("Linux machine worker failed to launch")
+    pid = _parse_worker_pid(getattr(response, "stdout", ""))
 
     deadline = time.monotonic() + config.sandbox_launch_timeout_seconds
     while time.monotonic() < deadline:
-        if pid is None:
-            try:
-                pid = read_pid(sandbox, sandbox_class)
-            except Exception as error:
-                if not (is_not_found(error) or isinstance(error, FileNotFoundError)):
-                    raise
-        if pid is not None:
-            try:
-                if worker_is_live(sandbox, sandbox_class, pid):
-                    return pid
-            except Exception:
-                pass
+        try:
+            if worker_is_live(sandbox, pid):
+                return pid
+        except Exception:
+            pass
         time.sleep(1)
     diagnostics = worker_diagnostics(
         sandbox,
-        sandbox_class,
         (config.daytona_api_key, config.cursor_api_key),
     )
     raise RuntimeError(f"Machine worker exited during startup: {diagnostics}")
@@ -658,16 +514,13 @@ def start_direct_worker(
     daytona_key: str,
     cursor_key: str,
     route_name: str,
-    sandbox_class: str,
-    snapshot: str,
-    target: str,
+    image: str,
     repo_url: str,
     repo_ref: str,
 ) -> tuple[Any, Config]:
     config = Config(
         daytona_api_key=daytona_key,
-        daytona_target=target,
-        snapshot_name=snapshot,
+        image_name=image,
         cursor_api_key=cursor_key,
         cursor_agent_worker_id="",
         cursor_pool=route_name,
@@ -682,41 +535,34 @@ def start_direct_worker(
         sandbox_create_timeout_seconds=300,
         sandbox_launch_timeout_seconds=180,
     )
-    sandbox = daytona.v0.create(
-        CreateSandboxFromSnapshotParams(
-            name=f"cursor-live-{sandbox_class.replace('-', '')}-{secrets.token_hex(4)}",
-            snapshot=snapshot,
-            labels={
-                "cursor.machine": route_name,
-                "cursor.sandbox_class": sandbox_class,
-                "cursor.live_e2e": "true",
-            },
-            auto_stop_interval=10,
-            auto_delete_interval=0,
-        ),
-        timeout=300,
+    sandbox = daytona.v2.create(
+        image,
+        name=f"cursor-live-{secrets.token_hex(4)}",
+        labels={
+            "cursor.machine": route_name,
+            "cursor.live_e2e": "true",
+        },
+        # The run's polling keeps the sandbox active; a stray one is deleted after
+        # 10 idle minutes and after two hours at the latest.
+        lifecycle_policy={
+            "timeout_seconds": 7200,
+            "on_timeout": "delete",
+            "idle_expiry_seconds": 600,
+            "on_idle_timeout": "delete",
+        },
+        wait_seconds=300,
     )
     stage = "machine workspace preparation"
     try:
         prepare_machine_workspace(
             sandbox,
-            sandbox_class,
             repo_url=repo_url,
             repo_ref=repo_ref,
         )
         stage = "machine worker launch"
-        start_machine_worker_process(
-            sandbox,
-            config,
-            route_name,
-            sandbox_class,
-        )
+        start_machine_worker_process(sandbox, config, route_name)
     except Exception as error:
-        diagnostics = worker_diagnostics(
-            sandbox,
-            sandbox_class,
-            (daytona_key, cursor_key),
-        )
+        diagnostics = worker_diagnostics(sandbox, (daytona_key, cursor_key))
         cleanup_failures: list[str] = []
         cleanup_with_retries(
             "Daytona sandbox cleanup",
@@ -746,7 +592,7 @@ def main(argv: list[str] | None = None) -> int:
     daytona_key = required_secret("DAYTONA_API_KEY")
     cursor_key = required_secret("CURSOR_API_KEY")
     token = secrets.token_hex(16)
-    route_name = f"daytona-{args.sandbox_class.replace('-', '')}-{token[:8]}"
+    route_name = f"daytona-linux-{token[:8]}"
     agent_id: str | None = None
     run_id: str | None = None
     sandbox: Any | None = None
@@ -763,9 +609,8 @@ def main(argv: list[str] | None = None) -> int:
         stderr_path = Path(temp_dir, "controller.stderr.log")
         stdout_file = stdout_path.open("w")
         stderr_file = stderr_path.open("w")
-        daytona = Daytona(
-            DaytonaConfig(api_key=daytona_key, target=args.target)
-        )
+        # The client reads DAYTONA_API_KEY from the environment.
+        daytona = Daytona()
         try:
             if args.cursor_mode == "machine":
                 sandbox, machine_config = start_direct_worker(
@@ -773,9 +618,7 @@ def main(argv: list[str] | None = None) -> int:
                     daytona_key=daytona_key,
                     cursor_key=cursor_key,
                     route_name=route_name,
-                    sandbox_class=args.sandbox_class,
-                    snapshot=args.snapshot,
-                    target=args.target,
+                    image=args.image,
                     repo_url=args.repo_url,
                     repo_ref=args.repo_ref,
                 )
@@ -790,8 +633,7 @@ def main(argv: list[str] | None = None) -> int:
                     **os.environ,
                     "CURSOR_API_KEY": cursor_key,
                     "DAYTONA_API_KEY": daytona_key,
-                    "DAYTONA_TARGET": args.target,
-                    "SNAPSHOT_NAME": args.snapshot,
+                    "IMAGE_NAME": args.image,
                     "CURSOR_WORKER_IDLE_RELEASE_TIMEOUT": "600",
                     "MONITOR_POLL_SECONDS": "2",
                     "SANDBOX_CREATE_TIMEOUT_SECONDS": "300",
@@ -815,10 +657,10 @@ def main(argv: list[str] | None = None) -> int:
                     start_new_session=True,
                 )
             agent_request: dict[str, Any] = {
-                "name": f"Daytona {args.sandbox_class} live E2E",
+                "name": "Daytona Linux live E2E",
                 "prompt": {
                     "text": (
-                        f"Create {marker_path(args.sandbox_class)} with the exact "
+                        f"Create {LINUX_MARKER_PATH} with the exact "
                         f"text {token} and no trailing newline. Read the file back. "
                         "Do not change any other file."
                     )
@@ -858,11 +700,10 @@ def main(argv: list[str] | None = None) -> int:
                     if not route_is_starting or time.monotonic() >= route_deadline:
                         raise
                     if sandbox is not None:
-                        pid = read_pid(sandbox, args.sandbox_class)
-                        if not worker_is_live(sandbox, args.sandbox_class, pid):
+                        pid = read_pid(sandbox)
+                        if not worker_is_live(sandbox, pid):
                             diagnostics = worker_diagnostics(
                                 sandbox,
-                                args.sandbox_class,
                                 (daytona_key, cursor_key),
                             )
                             raise RuntimeError(
@@ -897,11 +738,7 @@ def main(argv: list[str] | None = None) -> int:
                 run_payload = run
                 sandbox = sandbox or find_sandbox(daytona, route_name)
                 if sandbox is not None:
-                    marker_value = read_marker(
-                        sandbox,
-                        args.sandbox_class,
-                        guest_may_be_booting=True,
-                    )
+                    marker_value = read_marker(sandbox)
                 status = str(run.get("status", ""))
                 if status in TERMINAL_RUN_STATES:
                     if status != "FINISHED":
@@ -921,32 +758,22 @@ def main(argv: list[str] | None = None) -> int:
 
             if sandbox is None:
                 raise RuntimeError("Cursor run created no Daytona sandbox")
-            if str(getattr(sandbox, "sandbox_class", "")) not in (
-                args.sandbox_class,
-                f"SandboxClass.{args.sandbox_class.upper().replace('-', '_')}",
-            ):
-                actual = getattr(sandbox, "sandbox_class", None)
-                actual = getattr(actual, "value", actual)
-                if str(actual) != args.sandbox_class:
-                    raise RuntimeError(
-                        f"Daytona created sandbox class {actual!r}, expected {args.sandbox_class}"
-                    )
-            if read_marker(sandbox, args.sandbox_class) != token:
+            if read_marker(sandbox) != token:
                 raise RuntimeError("Cursor run did not write the exact marker token")
             cloned: list[str] = []
             if args.cursor_mode == "team-pool" and not args.any_repo:
-                cloned = cloned_repository_origins(sandbox, args.sandbox_class)
+                cloned = cloned_repository_origins(sandbox)
                 if strip_url_credentials(args.repo_url) not in cloned:
                     raise RuntimeError(
                         "The worker did not clone the requested repository "
                         f"{args.repo_url} into the workspace; found {cloned}"
                     )
 
-            pid = read_pid(sandbox, args.sandbox_class)
+            pid = read_pid(sandbox)
             worker_check_deadline = min(deadline, time.monotonic() + 30)
             while time.monotonic() < worker_check_deadline:
                 try:
-                    if worker_is_live(sandbox, args.sandbox_class, pid):
+                    if worker_is_live(sandbox, pid):
                         break
                 except Exception:
                     pass
@@ -954,14 +781,9 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 raise RuntimeError(f"Worker PID {pid} is not live after the run")
             if machine_config is not None:
-                start_monitor(
-                    machine_config,
-                    str(sandbox.id),
-                    pid,
-                    args.sandbox_class,
-                )
+                start_monitor(machine_config, str(sandbox.id), pid)
             sandbox_id = str(sandbox.id)
-            stop_worker(sandbox, args.sandbox_class, pid)
+            stop_worker(sandbox, pid)
             wait_for_deletion(
                 daytona,
                 sandbox_id,
@@ -977,9 +799,7 @@ def main(argv: list[str] | None = None) -> int:
                 "route_name": route_name,
                 "run_id": run_id,
                 "run_status": run_payload["status"] if run_payload else None,
-                "sandbox_class": args.sandbox_class,
-                "snapshot_name": args.snapshot,
-                "target": args.target,
+                "image_name": args.image,
                 "worker_cleanup": "deleted",
             }
             exit_status = 0
@@ -999,11 +819,7 @@ def main(argv: list[str] | None = None) -> int:
             if controller_logs.strip():
                 print(controller_logs[-8000:], file=sys.stderr)
             if sandbox is not None:
-                diagnostics = worker_diagnostics(
-                    sandbox,
-                    args.sandbox_class,
-                    (daytona_key, cursor_key),
-                )
+                diagnostics = worker_diagnostics(sandbox, (daytona_key, cursor_key))
                 if diagnostics.strip():
                     print(diagnostics, file=sys.stderr)
             exit_status = 1
