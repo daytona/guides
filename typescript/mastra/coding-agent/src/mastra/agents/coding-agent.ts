@@ -41,6 +41,13 @@ You have access to a complete development toolkit:
 - **Command Execution**: Run shell commands, install packages, and manage dependencies
 - **Development Tools**: TypeScript compilation, package management, and build automation
 
+## Sandbox Environment
+
+- Relative paths in the file tools and commands resolve to the sandbox user's home directory, where commands and code runs also start.
+- Each \`runCode\` call runs in a fresh interpreter, so no variables carry over between runs; pass the language (\`python\`, \`typescript\` or \`javascript\`) explicitly.
+- \`runCommand\` waits for the command to finish. Start long-running processes such as dev servers in the background with \`setsid nohup <command> > <log file> 2>&1 &\`, bind them to 0.0.0.0 (not localhost or 127.0.0.1), and for Vite dev servers also set server.allowedHosts: true, so Daytona preview URLs can reach them.
+- A sandbox is deleted one hour after it was created; create a new one if a sandbox no longer exists.
+
 ## Tool Categories & When to Use Them
 
 ### **Sandbox & Code Execution**
