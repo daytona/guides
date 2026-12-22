@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=42", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "daytona-tinyfish-web-agent"
+version = "0.1.0"
+description = "Run TinyFish Search, Fetch, and Web Agent inside a Daytona v2 sandbox with host-scoped Daytona Secrets"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "daytona>=2.18.0",
+    "python-dotenv>=1.0.0",
+    "tinyfish>=0.11.1",
+]
+
+[tool.setuptools]
+py-modules = []

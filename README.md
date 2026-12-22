@@ -45,6 +45,7 @@ Then follow the guide's own README to install dependencies and run it.
 | [Pydantic AI Coding Agent](python/pydantic-ai/coding-agent) | Generate and test Python code with the native Daytona workspace, then reattach for a follow-up run. |
 | [Recursive Language Models](python/recursive-language-models) | Recursive-LM agents that spawn sub-agents, each in its own sandbox. |
 | [OpenEnv (FinQA)](python/reinforcement-learning/openenv) | Evaluate and train models on FinQA with OpenEnv and Daytona sandboxes. |
+| [TinyFish Web Agent](python/tinyfish/web-agent) | Run TinyFish Search, Fetch, and Web Agent inside a Daytona v2 sandbox with host-scoped Daytona Secrets. |
 | [TRL RL Rollouts](python/reinforcement-learning/trl) | Run TRL RL rollouts, executing generated code in parallel sandboxes. |
 | [veRL ReTool Benchmark](python/reinforcement-learning/verl-retool) | Benchmark script for veRL's ReTool sandbox execution backend. |
 
