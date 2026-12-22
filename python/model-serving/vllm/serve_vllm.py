@@ -42,6 +42,7 @@ print(f"creating GPU sandbox from {VLLM_IMAGE} ...", flush=True)
 sb = daytona.v0.create(
     CreateSandboxFromImageParams(
         image=Image.base(VLLM_IMAGE),
+        target="earth",  # Daytona picks a shared region with GPU capacity
         resources=Resources(
             gpu=1,
             gpu_type=[GpuType.H100, GpuType.RTX_PRO_6000],  # preference order

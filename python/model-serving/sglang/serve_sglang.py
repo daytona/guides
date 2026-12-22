@@ -10,7 +10,6 @@ from dotenv import load_dotenv
 
 from daytona import (
     Daytona,
-    DaytonaConfig,
 )
 from daytona.v0 import (
     CreateSandboxFromImageParams,
@@ -26,7 +25,6 @@ MODEL = "openai/gpt-oss-20b"
 SERVED_AS = "gpt-oss-20b"
 SGLANG_IMAGE = "lmsysorg/sglang:v0.5.12.post1-cu130"
 PORT = 8000
-TARGET = "us-east-1"  # current region for GPU sandboxes
 SESSION = "sglang"  # name of the background session the server runs in
 BOOT_TIMEOUT = 900  # max seconds to wait for the server to come up
 # Name of a Daytona Secret holding a Hugging Face token; only needed for gated models
@@ -39,11 +37,12 @@ if os.environ.get("HF_TOKEN") and not HF_TOKEN_SECRET:
         flush=True,
     )
 
-daytona = Daytona(DaytonaConfig(target=TARGET))
+daytona = Daytona()
 print(f"creating GPU sandbox from {SGLANG_IMAGE} ...", flush=True)
 sb = daytona.v0.create(
     CreateSandboxFromImageParams(
         image=Image.base(SGLANG_IMAGE),
+        target="earth",  # Daytona picks a shared region with GPU capacity
         resources=Resources(
             gpu=1,
             gpu_type=[GpuType.H100, GpuType.RTX_PRO_6000],  # preference order

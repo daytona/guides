@@ -139,7 +139,7 @@ GPU sandboxes take up to 8 GPUs. For a model that doesn't fit on one, raise `gpu
 
 ## How It Works
 
-1. **Create sandbox:** Spin up an ephemeral GPU sandbox from the official vLLM image
+1. **Create sandbox:** Spin up an ephemeral GPU sandbox in the shared `earth` GPU region from the official vLLM image
 2. **Start the server:** Run `vllm serve` as a background session command; the model downloads from Hugging Face and loads onto the GPU
 3. **Wait for health:** Poll `/health` through the preview URL while streaming server logs; if the server process exits, save the log locally and fail fast
 4. **Hand off:** Print `export ENDPOINT=... TOKEN=...` lines for the query scripts
