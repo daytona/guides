@@ -1,6 +1,6 @@
 # TinyFish Web Agent on Daytona v2
 
-Give your [Daytona](https://www.daytona.io) v2 sandboxes the full live web stack - TinySearch, TinyFetch, and TinyAgent - through a single [TinyFish](https://tinyfish.ai/?ref=daytona) API key that **never enters the sandbox**.
+Give your [Daytona](https://www.daytona.io) v2 sandboxes the full live web stack - TinySearch, TinyFetch, and TinyAgent - through a single [TinyFish](https://tinyfish.ai/?utm_source=daytona&utm_medium=partner&utm_campaign=daytona_guide) API key that **never enters the sandbox**.
 
 ## Why Daytona v2 + TinyFish
 
@@ -25,7 +25,7 @@ Give your [Daytona](https://www.daytona.io) v2 sandboxes the full live web stack
 
 - Python 3.11+
 - A [Daytona API key](https://app.daytona.io/dashboard/keys)
-- A [TinyFish API key](https://agent.tinyfish.ai/api-keys?ref=daytona) (TinySearch and TinyFetch are free on the Hobby plan up to a daily allowance; see the [TinyFish docs](https://docs.tinyfish.ai/?ref=daytona))
+- A [TinyFish API key](https://agent.tinyfish.ai/api-keys?utm_source=daytona&utm_medium=partner&utm_campaign=daytona_guide) (TinySearch and TinyFetch are free on the Hobby plan up to a daily allowance; see the [TinyFish docs](https://docs.tinyfish.ai/?utm_source=daytona&utm_medium=partner&utm_campaign=daytona_guide))
 
 ## Setup
 
