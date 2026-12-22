@@ -7,13 +7,13 @@ A coding agent powered by [Cognition's Devin CLI](https://docs.devin.ai/cli), ru
 - **Secure sandbox execution:** The Devin CLI and any code it runs stay inside an isolated Daytona sandbox.
 - **Works on any plan:** Logs in with Devin's manual-token flow (paste a code once) and dismisses Devin's one-time setup wizard so later turns run headless - works on the free tier, no API key required.
 - **Output in your terminal:** Devin runs in the sandbox and its output is forwarded straight to your terminal. Headless `-p` turns print their result when the task finishes (Devin has no token-by-token stream format).
-- **No permission prompts:** Runs each task with `--permission-mode dangerous` so it never blocks waiting for approval.
+- **No permission prompts:** Runs each task with `--permission-mode dangerous` so it never blocks waiting for approval, and with `--respect-workspace-trust false` so Devin accepts the sandbox's home directory as its workspace without an interactive trust prompt.
 - **Multi-turn memory:** Turns after the first use `--continue`, so the conversation keeps context across prompts.
 
 ## Prerequisites
 
 - Node.js 22.15 or newer
-- A Daytona API key from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
+- A Daytona API key from [Daytona Dashboard](https://app.daytona.com/dashboard/keys)
 - A [Devin account](https://app.devin.ai/) - any plan, including the free tier. You log in interactively the first time the sandbox starts (open the printed URL, sign in, paste the code back); no API key is required.
 
 ## Setup
@@ -40,17 +40,15 @@ Then type a prompt at the `User:` prompt. Devin works on the task in the sandbox
 
 ## What's happening
 
-The script creates a Daytona sandbox and installs the CLI with `curl -fsSL https://cli.devin.ai/install.sh | bash`. That installer finishes by launching Devin's interactive onboarding wizard, which needs a terminal. The install runs without one, so the wizard bails out and the install command exits with an error code even though the `devin` binary itself installed fine. Because that exit code is unreliable, the script confirms the install a different way: it runs the binary directly with `"$HOME/.local/bin/devin" --version`. The installer always drops the binary at `$HOME/.local/bin/devin`, so a working `--version` proves the install succeeded. The script calls the binary by its full path rather than a bare `devin`. A bare name only works if its directory is on the shell's `PATH` (the list of directories the shell searches for commands), and whether `~/.local/bin` is on `PATH` varies between shell types and sandbox configurations. Running the binary by full path skips the `PATH` lookup entirely, so the install check works the same regardless of how any given sandbox sets `PATH`.
+The script uses the Daytona v2 API (`daytona.v2`). It creates a sandbox from the default Daytona v2 image (Debian with curl, git, Python 3.12, and pip) with a one-hour lifetime (`lifecyclePolicy`), after which Daytona deletes it even if the script never cleans up; raise `timeoutSeconds` in `src/index.ts` for longer sessions. It then installs the CLI with `curl -fsSL https://cli.devin.ai/install.sh | bash`. That installer finishes by launching Devin's interactive onboarding wizard, which needs a terminal. The install runs without one, so the wizard bails out and the install command exits with an error code even though the `devin` binary itself installed fine. Because that exit code is unreliable, the script confirms the install a different way: it runs the binary directly with `"$HOME/.local/bin/devin" --version`. The installer always drops the binary at `$HOME/.local/bin/devin`, so a working `--version` proves the install succeeded. The script calls the binary by its full path rather than a bare `devin`. A bare name only works if its directory is on the shell's `PATH` (the list of directories the shell searches for commands), and whether `~/.local/bin` is on `PATH` varies between shell types and sandbox configurations. Running the binary by full path skips the `PATH` lookup entirely, so the install check works the same regardless of how any given sandbox sets `PATH`.
 
-Every phase that talks to Devin uses the same trick. Opening a PTY starts a shell in the sandbox. Rather than run Devin as a child of that shell, the script tells the shell to `exec` Devin, which makes Devin take over the shell's process. This buys two things. First, the output you see is exactly what Devin prints, with no shell prompt or echoed command around it, so it looks the same as running Devin on your own machine. Second, because Devin replaced the shell, the PTY closes the moment Devin exits, which is how the script knows the command has finished.
-
-Sending the launch command has one side effect: the sandbox shell echoes it back before `exec` runs, so the first bytes out of the PTY are the shell repeating the command rather than Devin's output. To keep the screen clean, the launch command prints a short marker right before `exec`; the script hides everything up to that marker and forwards every byte after it. That marker is the only reason any output is filtered at all.
+Every phase that talks to Devin opens its own PTY with `sandbox.pty.attach()`, passing the Devin command itself rather than starting an interactive shell. This buys two things. First, the output you see is exactly what Devin prints, with no shell prompt or echoed command around it, so it looks the same as running Devin on your own machine. Second, the PTY closes the moment Devin exits, which is how the script knows the command has finished; it then reads Devin's exit code from the PTY. Every PTY starts in the sandbox user's home directory (`/root`), which the script resolves once from `$HOME`.
 
 Three phases follow this pattern:
 
 - **Login** (`devin auth login --force-manual-token-flow`, interactive) bridges your local stdin into the sandbox PTY in raw mode so you can paste the code Devin asks for; `devin auth status` is the source of truth for success.
 - **One-time setup** (`devin setup`, interactive) lets you dismiss Devin's first-run onboarding wizard ("Skip for now" if you do not need a Git provider). Devin records `setup_complete` on disk, so later turns are not interrupted.
-- **Turns** (`devin -p "<prompt>" --permission-mode dangerous`, headless) run the task and print Devin's output back when it finishes. No keyboard bridge. Every turn after the first adds `--continue`, which resumes the most recent session in the working directory, so context carries across prompts.
+- **Turns** (`devin -p "<prompt>" --permission-mode dangerous --respect-workspace-trust false`, headless) run the task and print Devin's output back when it finishes. No keyboard bridge. Every turn after the first adds `--continue`, which resumes the most recent session in the working directory, so context carries across prompts.
 
 When you exit, the sandbox and the credentials stored inside it are deleted automatically.
 
@@ -164,4 +162,4 @@ User:
 ## References
 
 - [Devin CLI Documentation](https://docs.devin.ai/cli)
-- [Daytona Documentation](https://www.daytona.io/docs/)
+- [Daytona Documentation](https://www.daytona.com/docs/)
