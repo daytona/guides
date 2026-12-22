@@ -29,9 +29,17 @@ PORT = 8000
 TARGET = "us-east-1"  # current region for GPU sandboxes
 SESSION = "sglang"  # name of the background session the server runs in
 BOOT_TIMEOUT = 900  # max seconds to wait for the server to come up
+# Name of a Daytona Secret holding a Hugging Face token; only needed for gated models
+HF_TOKEN_SECRET = os.environ.get("HF_TOKEN_SECRET")
+
+if os.environ.get("HF_TOKEN") and not HF_TOKEN_SECRET:
+    print(
+        "note: HF_TOKEN is not forwarded into the sandbox; store it as a Daytona Secret "
+        "and set HF_TOKEN_SECRET to its name (see README)",
+        flush=True,
+    )
 
 daytona = Daytona(DaytonaConfig(target=TARGET))
-env_vars = {"HF_TOKEN": os.environ["HF_TOKEN"]} if os.environ.get("HF_TOKEN") else {}
 print(f"creating GPU sandbox from {SGLANG_IMAGE} ...", flush=True)
 sb = daytona.v0.create(
     CreateSandboxFromImageParams(
@@ -42,7 +50,8 @@ sb = daytona.v0.create(
         ),
         auto_stop_interval=0,
         ephemeral=True,
-        env_vars=env_vars,
+        # the sandbox sees only a placeholder; Daytona substitutes the real token on requests to huggingface.co
+        secrets={"HF_TOKEN": HF_TOKEN_SECRET} if HF_TOKEN_SECRET else None,
     ),
     timeout=600,
 )
