@@ -152,7 +152,7 @@ You will find several constants in `src/index.ts` which control the behavior of 
 
 You can tailor OpenClaw to your setup by editing `openclaw.json`. The script combines this file with built-in defaults and an authorization token, and writes the result to `~/.openclaw/openclaw.json` inside the sandbox.
 
-The default configuration is:
+The default configuration is below. It selects Claude Sonnet 4.6; OpenClaw reads the Anthropic key from the `ANTHROPIC_API_KEY` environment variable:
 
 ```json
 {
@@ -160,12 +160,6 @@ The default configuration is:
     "defaults": {
       "model": { "primary": "anthropic/claude-sonnet-4-6" }
     }
-  },
-  "auth": {
-    "profiles": {
-      "anthropic:api": { "provider": "anthropic", "mode": "api_key" }
-    },
-    "order": { "anthropic": ["anthropic:api"] }
   },
   "channels": {
     "whatsapp": { "allowFrom": [] }
