@@ -7,35 +7,53 @@ import 'dotenv/config'
 
 import { z } from 'zod'
 import { createAgent, createNetwork, createTool, anthropic } from '@inngest/agent-kit'
-import { CodeRunParams, DaytonaError } from '@daytona/sdk/v0'
-import { getSandbox, extractTextMessageContent, logDebug } from './utils.js'
-import type { FileUpload } from '@daytona/sdk/v0'
-import { Buffer } from 'buffer'
+import { DaytonaError } from '@daytona/sdk'
+import {
+  getSandbox,
+  getSandboxHome,
+  resolveSandboxPath,
+  readAllLogs,
+  extractTextMessageContent,
+  logDebug,
+} from './utils.js'
+
+// Name of the background process that runs the app's development server
+const DEV_SERVER_PROCESS_NAME = 'start-dev-server'
 
 async function main() {
   const codeRunTool = createTool({
     name: 'codeRunTool',
-    description: `Executes code in the Daytona sandbox. Use this tool to run code snippets, scripts, or application entry points.
+    description: `Executes code in the Daytona sandbox. Use this tool to run code snippets or scripts. Each run starts in a fresh interpreter, so no variables carry over between runs.
 Parameters:
     - code: Code to execute.
-    - argv: Command line arguments to pass to the code.
+    - language: "python" (default), "typescript" or "javascript".
     - env: Environment variables for the code execution, as key-value pairs.`,
     parameters: z.object({
       code: z.string(),
-      argv: z.array(z.string()).nullable(),
+      language: z.enum(['python', 'typescript', 'javascript']).nullable(),
       env: z.record(z.string(), z.string()).nullable(),
     }),
-    handler: async ({ code, argv, env }, { network }) => {
+    handler: async ({ code, language, env }, { network }) => {
       try {
         const sandbox = await getSandbox(network)
-        const codeRunParams = new CodeRunParams()
-        codeRunParams.argv = argv ?? []
-        codeRunParams.env = env ?? {}
-        console.log(`[TOOL: codeRunTool]\nParams: ${codeRunParams}\n${code}`)
-        const response = await sandbox.process.codeRun(code, codeRunParams)
-        const responseMessage = `Code run result: ${response.result}${
-          response.artifacts?.stdout ? `\nStdout: ${response.artifacts.stdout}` : ''
-        }`
+        const home = await getSandboxHome(network)
+        console.log(`[TOOL: codeRunTool]\nLanguage: ${language ?? 'python'}\nEnv: ${JSON.stringify(env)}\n${code}`)
+        // An isolated interpreter starts clean for every run and accepts env per run
+        const response = await sandbox.runCode(code, {
+          language: language ?? 'python',
+          isolated: true,
+          cwd: home,
+          env: env ?? {},
+          timeoutSeconds: 300,
+        })
+        const responseMessage = [
+          `Code run exit code: ${response.process.exitCode ?? response.process.reason}`,
+          response.logs.stdout ? `Stdout: ${response.logs.stdout}` : '',
+          response.logs.stderr ? `Stderr: ${response.logs.stderr}` : '',
+          response.error ? `Error: ${response.error.name}: ${response.error.value}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n')
         logDebug(responseMessage)
         return responseMessage
       } catch (error) {
@@ -59,11 +77,20 @@ Parameters:
     handler: async ({ shellCommand, env }, { network }) => {
       try {
         const sandbox = await getSandbox(network)
+        const home = await getSandboxHome(network)
         console.log(`[TOOL: shellTool]\nCommand: ${shellCommand}\nEnv: ${JSON.stringify(env)}`)
-        const response = await sandbox.process.executeCommand(shellCommand, undefined, env ?? {})
-        const responseMessage = `Command result: ${response.result}${
-          response.artifacts?.stdout ? `\nStdout: ${response.artifacts.stdout}` : ''
-        }`
+        const response = await sandbox.exec(shellCommand, {
+          cwd: home,
+          env: env ?? {},
+          executionTimeoutSeconds: 600,
+        })
+        const responseMessage = [
+          `Command exit code: ${response.reason === 'exited' ? response.exitCode : response.reason}`,
+          response.stdout ? `Stdout: ${response.stdout}` : '',
+          response.stderr ? `Stderr: ${response.stderr}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n')
         logDebug(responseMessage)
         return responseMessage
       } catch (error) {
@@ -110,13 +137,15 @@ Note: Always use double quotes (") for the outer 'content' string property. When
             typeof file.content === 'string' ? file.content : JSON.stringify(file.content, null, 2),
         }))
         const sandbox = await getSandbox(network)
+        const home = await getSandboxHome(network)
         console.log(`[TOOL: uploadFilesTool]`)
         logDebug(`Uploading files: ${files.map((f) => 'Path: ' + f.path + '\nContent: ' + f.content).join('\n\n')}`)
-        const filesToUpload: FileUpload[] = files.map((file) => ({
-          source: Buffer.from(file.content, 'utf-8'),
-          destination: file.path,
-        }))
-        await sandbox.fs.uploadFiles(filesToUpload)
+        const encoder = new TextEncoder()
+        const result = await sandbox.fs.writeMany(
+          Object.fromEntries(files.map((file) => [resolveSandboxPath(home, file.path), encoder.encode(file.content)])),
+        )
+        // Returned rather than thrown, so the agent sees which files failed and can retry them
+        if (result.errors.length > 0) return `Files create/upload error: ${result.errors.join('; ')}`
         const uploadFilesMessage = `Successfully created or updated files: ${files.map((f) => f.path).join(', ')}`
         logDebug(uploadFilesMessage)
         return uploadFilesMessage
@@ -137,9 +166,9 @@ Note: Always use double quotes (") for the outer 'content' string property. When
     handler: async ({ filePath }, { network }) => {
       try {
         const sandbox = await getSandbox(network)
+        const home = await getSandboxHome(network)
         console.log(`[TOOL: readFileTool]\nFile path: ${filePath}`)
-        const fileBuffer = await sandbox.fs.downloadFile(filePath)
-        const fileContent = fileBuffer.toString('utf-8')
+        const fileContent = await sandbox.fs.readText(resolveSandboxPath(home, filePath))
         const readFileMessage = `Successfully read file: ${filePath}\nContent:\n${fileContent}`
         logDebug(readFileMessage)
         return fileContent
@@ -160,8 +189,9 @@ Note: Always use double quotes (") for the outer 'content' string property. When
     handler: async ({ filePath }, { network }) => {
       try {
         const sandbox = await getSandbox(network)
+        const home = await getSandboxHome(network)
         console.log(`[TOOL: deleteFileTool]\nFile path: ${filePath}`)
-        await sandbox.fs.deleteFile(filePath)
+        await sandbox.fs.remove(resolveSandboxPath(home, filePath))
         const deleteFileMessage = `Successfully deleted file: ${filePath}`
         logDebug(deleteFileMessage)
         return deleteFileMessage
@@ -184,8 +214,9 @@ Parameters:
     handler: async ({ directoryPath }, { network }) => {
       try {
         const sandbox = await getSandbox(network)
+        const home = await getSandboxHome(network)
         console.log(`[TOOL: createDirectoryTool]\nDirectory path: ${directoryPath}`)
-        await sandbox.fs.createFolder(directoryPath, '755')
+        await sandbox.fs.mkdir(resolveSandboxPath(home, directoryPath), { mode: '0755' })
         const createDirectoryMessage = `Successfully created directory: ${directoryPath}`
         logDebug(createDirectoryMessage)
         return createDirectoryMessage
@@ -206,8 +237,9 @@ Parameters:
     handler: async ({ directoryPath }, { network }) => {
       try {
         const sandbox = await getSandbox(network)
+        const home = await getSandboxHome(network)
         console.log(`[TOOL: deleteDirectoryTool]\nDirectory path: ${directoryPath}`)
-        await sandbox.fs.deleteFile(directoryPath, true)
+        await sandbox.fs.remove(resolveSandboxPath(home, directoryPath), { recursive: true })
         const deleteDirectoryMessage = `Successfully deleted directory: ${directoryPath}`
         logDebug(deleteDirectoryMessage)
         return deleteDirectoryMessage
@@ -230,20 +262,18 @@ Parameters:
     handler: async ({ startCommand }, { network }) => {
       try {
         const sandbox = await getSandbox(network)
+        const home = await getSandboxHome(network)
         console.log(`[TOOL: startDevServerTool]\nStart command: ${startCommand}`)
-        const sessionId = 'start-dev-server-cmd'
-        const sessions = await sandbox.process.listSessions()
-        let session = sessions.find((s) => s.sessionId === sessionId)
-        if (!session) {
-          network.state.data.devServerSessionId = sessionId
-          await sandbox.process.createSession(sessionId)
-          session = await sandbox.process.getSession(sessionId)
+        // Stop a dev server that is still running before starting the new one
+        const running = await sandbox.process.list({ name: DEV_SERVER_PROCESS_NAME, state: 'running' })
+        for (const info of running.items) {
+          const previous = sandbox.process.connect(info.id)
+          await previous.kill({ escalateAfterSeconds: 5 })
+          await previous.wait({ timeoutSeconds: 15 })
         }
-        const sessionExecuteResponse = await sandbox.process.executeSessionCommand(session.sessionId, {
-          command: startCommand,
-          runAsync: true,
-        })
-        network.state.data.devServerSessionCommandId = sessionExecuteResponse.cmdId
+        // Run the dev server as a named background process
+        const devServer = await sandbox.process.start(startCommand, { name: DEV_SERVER_PROCESS_NAME, cwd: home })
+        network.state.data.devServerProcessId = devServer.id
         const startDevServerMessage = `Successfully started dev server with command: ${startCommand}`
         logDebug(startDevServerMessage)
         return startDevServerMessage
@@ -263,12 +293,15 @@ Parameters:
       try {
         console.log(`[TOOL: checkDevServerHealthTool]`)
         await new Promise((resolve) => setTimeout(resolve, 1000))
+        if (!network.state.data.devServerProcessId)
+          return 'No dev server has been started yet. Start it with startDevServerTool first.'
         const sandbox = await getSandbox(network)
-        const devServerCommandLogs = await sandbox.process.getSessionCommandLogs(
-          network.state.data.devServerSessionId,
-          network.state.data.devServerSessionCommandId,
-        )
-        const healthMessage = `Dev server health check result:\nStdout: ${devServerCommandLogs.stdout}\nStderr: ${devServerCommandLogs.stderr}`
+        const devServer = sandbox.process.connect(network.state.data.devServerProcessId)
+        const info = await devServer.get()
+        const devServerLogs = await readAllLogs(devServer)
+        const status =
+          info.state === 'terminal' ? `stopped (${info.reason}, exit code ${info.exitCode ?? 'none'})` : info.state
+        const healthMessage = `Dev server health check result:\nProcess state: ${status}\nStdout: ${devServerLogs.stdout}\nStderr: ${devServerLogs.stderr}`
         logDebug(healthMessage)
         return healthMessage
       } catch (error) {
@@ -290,7 +323,7 @@ Capabilities:
 - You can create, upload, and organize files and directories to build basic applications and project structures.
 
 Workspace Instructions:
-- You do not need to define, set up, or specify the workspace directory. Assume you are already inside a default workspace directory that is ready for app creation.
+- You do not need to define, set up, or specify the workspace directory. Assume you are already inside a default workspace directory (the sandbox user's home directory) that is ready for app creation. Shell commands, code runs and the dev server all start in this directory.
 - All file and folder operations (create, upload, organize) should use paths relative to this default workspace.
 - Do not attempt to create or configure the workspace itself; focus only on the requested development tasks.
 
@@ -300,12 +333,14 @@ Guidelines:
 - When installing packages or running commands that may prompt for input, use flags (e.g., '-y') to avoid blocking.
 - If you are developing an app that is served with a development server (e.g. Next.js, React):
   1. Return the port information in the form: DEV_SERVER_PORT=$PORT (replace $PORT with the actual port number).
-  2. Start the development server.
-  3. After starting the dev server, always check its health in the next iteration. Only mark the task as complete if the health check passes: there must be no stderr output, no errors thrown, and the stdout content must not indicate a problem (such as error messages, stack traces, or failed startup). If any of these are present, diagnose and fix the issue before completing the task.
+  2. Make the dev server listen on all network interfaces (host 0.0.0.0), not only on localhost, or the preview link cannot reach it (for example "next dev -H 0.0.0.0"). For Vite, add server: { host: '0.0.0.0', allowedHosts: true } to the existing Vite config file (vite.config.js or vite.config.ts), keeping its imports, plugins and other options, and create one only if none exists, because Vite otherwise rejects requests that come through the preview link.
+  3. Start the development server.
+  4. After starting the dev server, always check its health in the next iteration. Only mark the task as complete if the health check passes: there must be no stderr output, no errors thrown, and the stdout content must not indicate a problem (such as error messages, stack traces, or failed startup). If any of these are present, diagnose and fix the issue before completing the task.
 - When you have completed the requested task, set the "TASK_COMPLETED" string in your output to signal that the app is finished.
 `,
     model: anthropic({
-      model: 'claude-sonnet-4-6',
+      // AgentKit 0.13.2 cannot parse the thinking blocks newer Claude models return
+      model: 'claude-haiku-4-5',
       defaultParameters: {
         max_tokens: 8192,
       },
@@ -335,7 +370,7 @@ Guidelines:
         if (previousIterationMessageContent.includes('TASK_COMPLETED')) {
           const isDevServerAppMessage = network.state.results
             .map((result) => extractTextMessageContent(result))
-            .find((messageContent) => messageContent.includes('DEV_SERVER_PORT'))
+            .findLast((messageContent) => messageContent.includes('DEV_SERVER_PORT'))
           if (isDevServerAppMessage) {
             const portMatch = isDevServerAppMessage.match(/DEV_SERVER_PORT=([0-9]+)/)
             const port = portMatch && portMatch[1] ? parseInt(portMatch[1], 10) : undefined
@@ -356,9 +391,10 @@ Guidelines:
     const sandbox = await getSandbox(result)
     const devServerPort = result.state.data.devServerPort
     if (devServerPort) {
-      const previewInfo = await sandbox.getPreviewLink(devServerPort)
+      // The preview link is private: open it in a browser signed in to Daytona
+      const previewInfo = await sandbox.ports.previewLink(devServerPort)
       console.log('\x1b[32m✔ App is ready!\x1b[0m\n\x1b[36mPreview: ' + previewInfo.url + '\x1b[0m')
-    } else sandbox.delete()
+    } else await sandbox.delete()
   } catch (error) {
     console.error('An error occurred during the final phase:', error)
   }
