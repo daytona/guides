@@ -96,6 +96,9 @@ def main(
         sandbox_manager = SandboxManager(
             api_key=daytona_api_key,
             budget=budget,
+            # Each sandbox is deleted the run's time budget plus 15 minutes after its creation (24 hours at most),
+            # even if cleanup never runs
+            lifetime_seconds=min(max(config.rlm.global_timeout, 0) + 15 * 60, 86400),
         )
 
         try:

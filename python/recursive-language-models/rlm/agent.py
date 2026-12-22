@@ -19,7 +19,7 @@ from rlm.types import AgentResult, Config, Iteration, UsageStats
 if TYPE_CHECKING:
     from output_logging.console import ConsoleOutput
 
-    from daytona.v0 import Sandbox
+    from daytona.v2 import Sandbox
 
 
 logger = logging.getLogger(__name__)
