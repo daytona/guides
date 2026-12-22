@@ -15,14 +15,16 @@
  * import { daytona } from './connectors/daytona';
  *
  * const client = new Daytona({ apiKey: process.env.DAYTONA_API_KEY });
- * const sandbox = await client.v0.create({ image: 'ubuntu:latest' });
+ * const image = await client.v2.images.pull('node:22-bookworm');
+ * const sandbox = await client.v2.create(image.id);
  * const agent = await init({ sandbox: daytona(sandbox), model: 'anthropic/claude-sonnet-4-6' });
  * const session = await agent.session();
  * ```
  */
+import { DaytonaNotFoundError } from '@daytona/sdk'
 import { createSandboxSessionEnv } from '@flue/sdk/sandbox'
 import type { SandboxApi, SandboxFactory, SessionEnv, FileStat } from '@flue/sdk/sandbox'
-import type { Sandbox as DaytonaSandbox } from '@daytona/sdk/v0'
+import type { Sandbox as DaytonaSandbox } from '@daytona/sdk/v2'
 
 export interface DaytonaConnectorOptions {
   /**
@@ -36,48 +38,50 @@ export interface DaytonaConnectorOptions {
 }
 
 /**
- * Implements SandboxApi by wrapping Daytona's TypeScript SDK.
+ * Implements SandboxApi by wrapping Daytona's TypeScript SDK (v2 API).
  */
 class DaytonaSandboxApi implements SandboxApi {
   constructor(private sandbox: DaytonaSandbox) {}
 
   async readFile(path: string): Promise<string> {
-    const buffer = await this.sandbox.fs.downloadFile(path)
-    return buffer.toString('utf-8')
+    return this.sandbox.fs.readText(path)
   }
 
   async readFileBuffer(path: string): Promise<Uint8Array> {
-    const buffer = await this.sandbox.fs.downloadFile(path)
-    return new Uint8Array(buffer)
+    return this.sandbox.fs.readBytes(path)
   }
 
   async writeFile(path: string, content: string | Uint8Array): Promise<void> {
-    const buffer = typeof content === 'string' ? Buffer.from(content, 'utf-8') : Buffer.from(content)
-    await this.sandbox.fs.uploadFile(buffer, path)
+    if (typeof content === 'string') {
+      await this.sandbox.fs.writeText(path, content)
+    } else {
+      await this.sandbox.fs.writeBytes(path, content)
+    }
   }
 
   async stat(path: string): Promise<FileStat> {
-    const info = await this.sandbox.fs.getFileDetails(path)
+    const info = await this.sandbox.fs.stat(path)
     return {
       isFile: !info.isDir,
-      isDirectory: info.isDir ?? false,
-      isSymbolicLink: false,
-      size: info.size ?? 0,
-      mtime: info.modTime ? new Date(info.modTime) : new Date(),
+      isDirectory: info.isDir,
+      isSymbolicLink: info.mode.startsWith('l'),
+      size: info.size,
+      mtime: info.modifiedAt ? new Date(info.modifiedAt) : new Date(),
     }
   }
 
   async readdir(path: string): Promise<string[]> {
-    const entries = await this.sandbox.fs.listFiles(path)
-    return entries.map((e) => e.name).filter((name): name is string => !!name)
+    const { items } = await this.sandbox.fs.list(path)
+    return items.map((e) => e.name)
   }
 
   async exists(path: string): Promise<boolean> {
     try {
-      await this.sandbox.fs.getFileDetails(path)
+      await this.sandbox.fs.stat(path)
       return true
-    } catch {
-      return false
+    } catch (err) {
+      if (err instanceof DaytonaNotFoundError) return false
+      throw err
     }
   }
 
@@ -86,22 +90,33 @@ class DaytonaSandboxApi implements SandboxApi {
       await this.exec(`mkdir -p '${path.replace(/'/g, "'\\''")}'`)
       return
     }
-    await this.sandbox.fs.createFolder(path, '755')
+    await this.sandbox.fs.mkdir(path)
   }
 
   async rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void> {
-    await this.sandbox.fs.deleteFile(path, options?.recursive)
+    try {
+      await this.sandbox.fs.remove(path, { recursive: options?.recursive })
+    } catch (err) {
+      // force: like rm -f, a missing path is not an error
+      if (options?.force && err instanceof DaytonaNotFoundError) return
+      throw err
+    }
   }
 
   async exec(
     command: string,
     options?: { cwd?: string; env?: Record<string, string>; timeout?: number },
   ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
-    const response = await this.sandbox.process.executeCommand(command, options?.cwd, options?.env, options?.timeout)
+    // timeout is in seconds; the sandbox kills the command when it expires
+    const response = await this.sandbox.exec(command, {
+      cwd: options?.cwd,
+      env: options?.env,
+      executionTimeoutSeconds: options?.timeout,
+    })
     return {
-      stdout: response.result ?? '',
-      stderr: '',
-      exitCode: response.exitCode ?? 0,
+      stdout: response.stdout,
+      stderr: response.stderr,
+      exitCode: response.exitCode ?? 1,
     }
   }
 }
@@ -114,7 +129,8 @@ class DaytonaSandboxApi implements SandboxApi {
 export function daytona(sandbox: DaytonaSandbox, options?: DaytonaConnectorOptions): SandboxFactory {
   return {
     async createSessionEnv({ cwd }: { id: string; cwd?: string }): Promise<SessionEnv> {
-      const sandboxCwd = cwd ?? (await sandbox.getWorkDir()) ?? '/home/daytona'
+      // Default to the home directory of the sandbox user (root: /root)
+      const sandboxCwd = cwd ?? (await sandbox.exec('printf %s "$HOME"')).stdout
       const api = new DaytonaSandboxApi(sandbox)
 
       // Resolve cleanup function

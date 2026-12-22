@@ -57,13 +57,16 @@ export default async function ({ init, payload, env }: FlueContext) {
   const daytonaApiKey = requireEnv(env, 'DAYTONA_API_KEY')
   const githubToken = requireEnv(env, 'GITHUB_TOKEN')
   const model = env.MODEL ?? 'anthropic/claude-sonnet-4-6'
-  const projectDir = '/home/daytona/project'
 
   console.log(`[bug-fix] target: ${repo}#${issueNumber} (model: ${model})`)
 
   const client = new Daytona({ apiKey: daytonaApiKey })
-  const sandbox = await client.v0.create({
-    envVars: { GH_TOKEN: githubToken },
+  // The project's tooling needs Node.js, so the sandbox runs from the official Node.js image
+  const image = await client.v2.images.pull('node:22-bookworm')
+  const sandbox = await client.v2.create(image.id, {
+    env: { GH_TOKEN: githubToken },
+    // Delete the sandbox after one hour, even if the teardown below never runs
+    lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
   })
   console.log(`[bug-fix] sandbox ready (id: ${sandbox.id})`)
 
@@ -78,10 +81,13 @@ export default async function ({ init, payload, env }: FlueContext) {
     })
     const setup = await setupAgent.session()
 
+    // Clone into the home directory of the sandbox user (root: /root/project)
+    const projectDir = `${(await setup.shell('printf %s "$HOME"')).stdout}/project`
+
     const ghCheck = await setup.shell('command -v gh >/dev/null && echo ok || echo missing')
     if (ghCheck.stdout.trim() !== 'ok') {
       console.log('[bug-fix] installing gh CLI in sandbox...')
-      const ghInstall = await setup.shell('sudo apt-get update -qq && sudo apt-get install -y -qq gh')
+      const ghInstall = await setup.shell('apt-get update -qq && apt-get install -y -qq gh')
       if (ghInstall.exitCode !== 0) {
         throw new Error(`Failed to install gh CLI: ${ghInstall.stderr || ghInstall.stdout}`)
       }
@@ -129,10 +135,7 @@ export default async function ({ init, payload, env }: FlueContext) {
         console.log(`[bug-fix] installing ${packageManager}...`)
         const pmInstall = await setup.shell(`npm install -g ${packageManager}`)
         if (pmInstall.exitCode !== 0) {
-          const sudoInstall = await setup.shell(`sudo env PATH="$PATH" npm install -g ${packageManager}`)
-          if (sudoInstall.exitCode !== 0) {
-            throw new Error(`Failed to install ${packageManager}: ${sudoInstall.stderr || sudoInstall.stdout}`)
-          }
+          throw new Error(`Failed to install ${packageManager}: ${pmInstall.stderr || pmInstall.stdout}`)
         }
       }
     }
@@ -172,7 +175,7 @@ export default async function ({ init, payload, env }: FlueContext) {
     console.log('[bug-fix] uploading skill into sandbox + excluding it from git...')
     const skillContent = readFileSync(resolve(projectRoot, '.agents/skills/bug-fix/SKILL.md'), 'utf-8')
     await setup.shell(`mkdir -p ${projectDir}/.agents/skills/bug-fix`)
-    await sandbox.fs.uploadFile(Buffer.from(skillContent, 'utf-8'), `${projectDir}/.agents/skills/bug-fix/SKILL.md`)
+    await sandbox.fs.writeText(`${projectDir}/.agents/skills/bug-fix/SKILL.md`, skillContent)
     await setup.shell(`echo '.agents/' >> ${projectDir}/.git/info/exclude`)
 
     projectAgent = await init({
