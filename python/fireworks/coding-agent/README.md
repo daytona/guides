@@ -108,7 +108,7 @@ It exposes two tools to the model — `write_file` and `run_bash` — and loops 
 After the loop, the agent reruns `tests.py` as the final verdict and writes the complete message history to `trajectory.jsonl`:
 
 ```json
-{"messages": [{"role": "system", "..."}, {"role": "assistant", "tool_calls": ["..."]}, {"role": "tool", "..."}]}
+{"messages": [{"role": "system", "content": "..."}, {"role": "assistant", "tool_calls": [{"id": "...", "type": "function", "function": {"name": "run_bash", "arguments": "..."}}]}, {"role": "tool", "tool_call_id": "...", "content": "..."}]}
 ```
 
 The host downloads the file. Fireworks uses the same OpenAI-compatible format for supervised fine-tuning data and requires between 3 and 3 million examples per dataset, so concatenate a few verified runs and upload the result:
