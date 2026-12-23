@@ -45,9 +45,9 @@ OpenClaw reads `ANTHROPIC_API_KEY` inside the sandbox, but any code running ther
 
 The example attaches an existing `anthropic-api-key` Secret only if its allowed domains are exactly `api.anthropic.com`, and stops otherwise, so the key can never reach a host that code in the sandbox controls.
 
-To create the Secret yourself, for example with a `DAYTONA_API_KEY` that lacks `write:secrets`, open [Daytona Secrets](https://app.daytona.com/dashboard/secrets), create `anthropic-api-key` with your Anthropic key as its value and `api.anthropic.com` as its only allowed domain, and leave `ANTHROPIC_API_KEY` empty. A `DAYTONA_API_KEY` without `read:secrets` gets a `403` when the example looks up the Secret, before any sandbox is created (attaching the Secret needs that permission too); key permissions cannot change after creation, so create a new key in the [Daytona Dashboard](https://app.daytona.com/dashboard/keys).
+To create the Secret yourself, for example with a `DAYTONA_API_KEY` that lacks `write:secrets`, open [Daytona Secrets](https://app.daytona.com/dashboard/secrets) and, in the project your `DAYTONA_API_KEY` belongs to, create `anthropic-api-key` with your Anthropic key as its value and `api.anthropic.com` as its only allowed domain, and leave `ANTHROPIC_API_KEY` empty. A `DAYTONA_API_KEY` without `read:secrets` gets a `403` when the example looks up the Secret, before any sandbox is created (attaching the Secret needs that permission too); key permissions cannot change after creation, so create a new key in the [Daytona Dashboard](https://app.daytona.com/dashboard/keys).
 
-To rotate the key, update the Secret's value in the dashboard. Changing `ANTHROPIC_API_KEY` in `.env` does not update an existing Secret. With a key that has `write:secrets`, you can also [delete the Secret](https://www.daytona.com/docs/secrets#delete-a-secret) after the example's sandboxes are gone and run the example again with the new `ANTHROPIC_API_KEY`; without it, recreate the Secret in the dashboard instead.
+To rotate the key, update the Secret's value in the dashboard. Changing `ANTHROPIC_API_KEY` in `.env` does not update an existing Secret. With a key that has `delete:secrets` and `write:secrets`, you can also [delete the Secret](https://www.daytona.com/docs/secrets#delete-a-secret) after the example's sandboxes are gone and run the example again with the new `ANTHROPIC_API_KEY`; without them, recreate the Secret in the dashboard instead.
 
 In a production app, create the Secret once (dashboard, `daytona secret set`, or an admin script) and let the service only attach it by name, so it never holds the raw key or `write:secrets`. This example creates it inline to keep the quickstart to one command.
 
@@ -55,7 +55,7 @@ In a production app, create the Secret once (dashboard, `daytona secret set`, or
 
 To use another provider, give its key its own Daytona Secret, allowed only for that provider's API host. For OpenAI, for example:
 
-1. In [Daytona Secrets](https://app.daytona.com/dashboard/secrets), create `openai-api-key` with your OpenAI key as its value and `api.openai.com` as its only allowed domain.
+1. In [Daytona Secrets](https://app.daytona.com/dashboard/secrets), in the project your `DAYTONA_API_KEY` belongs to, create `openai-api-key` with your OpenAI key as its value and `api.openai.com` as its only allowed domain.
 2. In `src/index.ts`, attach it under the environment variable OpenClaw reads for that provider:
 
    ```typescript
