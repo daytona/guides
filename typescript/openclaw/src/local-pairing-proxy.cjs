@@ -19,8 +19,11 @@
  *   spoofed through this hop. The trade-off is that the gateway sees 127.0.0.1
  *   as the client IP for every request, so its logs and per-IP rate limiting
  *   can no longer distinguish callers.
- * - Both listeners bind loopback only: nothing here is directly reachable from
- *   outside the sandbox.
+ * - The gateway binds loopback only, so this proxy is its sole entrance. The
+ *   proxy itself listens on all interfaces, because Daytona's preview proxy
+ *   reaches only services that do; from outside the sandbox it is reachable
+ *   only through the preview URL, which requires Daytona authentication unless
+ *   you make the port public.
  *
  * Usage: node local-pairing-proxy.cjs <listenPort> <gatewayPort>
  */
@@ -126,6 +129,6 @@ server.on('upgrade', (req, socket, head) => {
   socket.on('error', () => upstream.destroy())
 })
 
-server.listen(LISTEN_PORT, '127.0.0.1', () => {
-  console.log(`local pairing proxy listening on 127.0.0.1:${LISTEN_PORT} -> 127.0.0.1:${GATEWAY_PORT}`)
+server.listen(LISTEN_PORT, '0.0.0.0', () => {
+  console.log(`local pairing proxy listening on 0.0.0.0:${LISTEN_PORT} -> 127.0.0.1:${GATEWAY_PORT}`)
 })

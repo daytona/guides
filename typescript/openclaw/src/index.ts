@@ -4,8 +4,9 @@
  */
 
 import 'dotenv/config'
-import { Daytona } from '@daytona/sdk'
-import type { Sandbox } from '@daytona/sdk/v0'
+import { Daytona, DaytonaNotFoundError } from '@daytona/sdk'
+import { ImageBuilder } from '@daytona/sdk/v2'
+import type { ProcessHandle, Sandbox } from '@daytona/sdk/v2'
 import { randomBytes } from 'crypto'
 import { readFileSync } from 'fs'
 import { join } from 'path'
@@ -16,12 +17,21 @@ import { deepMerge, readEnvFile } from './utils.js'
 const OPENCLAW_PORT = 18789 // OpenClaw Gateway and Control UI port (loopback only)
 const LOCAL_PROXY_PORT = 18790 // In-sandbox pairing proxy; the preview URL targets this port
 const SHOW_LOGS = true // Stream OpenClaw stdout/stderr to the terminal
-// Keep the sandbox private: the preview URL then requires Daytona
+// Keep the preview private: the preview URL then requires Daytona
 // authentication, so the gateway token is not the only thing standing between
 // the internet and your assistant.
 const MAKE_PUBLIC = false
 const PERSIST_SANDBOX = true // Keep the sandbox running after the script exits
-const DAYTONA_SNAPSHOT = 'daytona-medium' // This snapshot has openclaw installed
+// Daytona deletes the sandbox this long after creation, even when it is kept
+// running after the script exits (24 hours, the maximum on most plans)
+const SANDBOX_LIFETIME_SECONDS = 24 * 60 * 60
+const OPENCLAW_VERSION = '2026.12.17'
+// OpenClaw needs Node.js 24, which the default Daytona image does not have, so
+// the sandbox runs from the official Node.js image with OpenClaw installed.
+// The first run builds the image; later runs reuse it.
+const SANDBOX_IMAGE = ImageBuilder.fromRegistry('node:24-bookworm').runCommands(
+  `npm install -g openclaw@${OPENCLAW_VERSION}`,
+)
 
 // Paths
 const USER_CONFIG_PATH = join(process.cwd(), 'openclaw.json')
@@ -36,20 +46,20 @@ let sandboxDeleted = false
 // Shutdown the sandbox
 // `forceDelete` is used when startup failed: PERSIST_SANDBOX means "keep my
 // working assistant running", but a sandbox that never produced a link is
-// unusable, and auto-stop is disabled, so it would run until deleted by hand.
+// unusable, so it would only run until its lifetime ends.
 async function shutdown(exitCode = 0, forceDelete = false) {
   if (sandboxDeleted) return
   sandboxDeleted = true
   if (!PERSIST_SANDBOX || forceDelete) {
     console.log('\nShutting down sandbox...')
     try {
-      await currentSandbox?.delete(30)
+      await currentSandbox?.delete()
     } catch (e) {
       console.error(e)
     }
   } else {
-    // Sandboxes are created with auto-stop disabled, so surface the id: a
-    // sandbox left behind here keeps running until it is deleted.
+    // Surface the id: a sandbox left behind here keeps running until it is
+    // deleted or its lifetime (SANDBOX_LIFETIME_SECONDS) ends.
     console.log(`\nSandbox left running${currentSandbox ? ` (${currentSandbox.id})` : ''}.`)
   }
   process.exit(exitCode)
@@ -79,25 +89,19 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 // Start the gateway and wait until it answers on OPENCLAW_PORT. The first
 // command in a freshly created sandbox can occasionally exit before the
 // runtime is fully ready, so retry instead of failing the whole run.
-async function startGatewayUntilReady(sandbox: Sandbox, sessionId: string): Promise<string> {
+async function startGatewayUntilReady(sandbox: Sandbox, home: string): Promise<ProcessHandle> {
   for (let attempt = 1; attempt <= GATEWAY_START_ATTEMPTS; attempt++) {
-    const { cmdId } = await sandbox.process.executeSessionCommand(sessionId, {
-      command: 'openclaw gateway run',
-      runAsync: true,
-    })
+    // Run the gateway as a named background process
+    const gateway = await sandbox.process.start('openclaw gateway run', { name: 'openclaw-gateway', cwd: home })
     const deadline = Date.now() + GATEWAY_READY_TIMEOUT_MS
     let exited = false
     while (Date.now() < deadline) {
       await sleep(3000)
-      const probe = await sandbox.process.executeCommand(
-        `curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:${OPENCLAW_PORT}`,
-      )
-      if (probe.result?.trim() === '200') {
-        return cmdId!
+      const probe = await sandbox.exec(`curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:${OPENCLAW_PORT}`)
+      if (probe.stdout.trim() === '200') {
+        return gateway
       }
-      const session = await sandbox.process.getSession(sessionId)
-      const command = session.commands?.find((c) => c.id === cmdId)
-      if (command?.exitCode != null) {
+      if ((await gateway.get()).state === 'terminal') {
         exited = true
         break
       }
@@ -125,34 +129,30 @@ async function startGatewayUntilReady(sandbox: Sandbox, sessionId: string): Prom
 async function startLocalPairingProxy(sandbox: Sandbox, home: string): Promise<void> {
   const remotePath = `${home}/.openclaw-local-proxy.cjs`
   await sandbox.fs.uploadFile(LOCAL_PROXY_SCRIPT_PATH, remotePath)
-  const sessionId = 'openclaw-local-proxy'
-  await sandbox.process.createSession(sessionId)
-  await sandbox.process.executeSessionCommand(sessionId, {
-    command: `node ${remotePath} ${LOCAL_PROXY_PORT} ${OPENCLAW_PORT}`,
-    runAsync: true,
+  await sandbox.process.start(`node ${remotePath} ${LOCAL_PROXY_PORT} ${OPENCLAW_PORT}`, {
+    name: 'openclaw-local-proxy',
+    cwd: home,
   })
   const deadline = Date.now() + 30_000
   while (Date.now() < deadline) {
     await sleep(1000)
-    const probe = await sandbox.process.executeCommand(
-      `curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:${LOCAL_PROXY_PORT}`,
-    )
-    if (probe.result?.trim() === '200') return
+    const probe = await sandbox.exec(`curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:${LOCAL_PROXY_PORT}`)
+    if (probe.stdout.trim() === '200') return
   }
   throw new Error('Local pairing proxy failed to start')
 }
 
-// Resolve when the gateway command actually exits. Polls the session command
-// status instead of relying on the log stream, which can close early while the
+// Resolve when the gateway process actually exits, or when the sandbox is gone
+// (for example deleted at the end of its lifetime). Polls the process state
+// instead of relying on the log stream, which can close early while the
 // gateway keeps running.
-async function waitForGatewayExit(sandbox: Sandbox, sessionId: string, cmdId: string): Promise<void> {
+async function waitForGatewayExit(gateway: ProcessHandle): Promise<void> {
   for (;;) {
     await sleep(5000)
     try {
-      const session = await sandbox.process.getSession(sessionId)
-      const command = session.commands?.find((c) => c.id === cmdId)
-      if (command?.exitCode != null) return
-    } catch {
+      if ((await gateway.get()).state === 'terminal') return
+    } catch (e) {
+      if (e instanceof DaytonaNotFoundError) return
       // Transient control-plane error; keep watching.
     }
   }
@@ -165,27 +165,28 @@ async function main() {
 
   // Create a new sandbox
   console.log('Creating Daytona sandbox...')
-  const sandbox = await daytona.v0.create({
-    snapshot: DAYTONA_SNAPSHOT,
-    autoStopInterval: 0,
-    envVars: readEnvFile(ENV_SANDBOX_PATH),
-    public: MAKE_PUBLIC,
+  const sandbox = await daytona.v2.createFromBuild(SANDBOX_IMAGE, {
+    env: readEnvFile(ENV_SANDBOX_PATH),
+    // Reserve 4 GiB of memory and 1 core (2 vCPUs) for the gateway and its agents
+    resources: { cpu: 1, memoryMib: 4096 },
+    lifecyclePolicy: { timeoutSeconds: SANDBOX_LIFETIME_SECONDS, onTimeout: 'delete' },
   })
   currentSandbox = sandbox
 
   // Handle SIGINT
   process.on('SIGINT', () => shutdown())
 
-  // Get the user home directory
-  const home = await sandbox.getUserHomeDir()
+  // Get the user home directory (root: /root)
+  const home = (await sandbox.exec('printf %s "$HOME"')).stdout
   if (!home) throw new Error('Could not resolve the sandbox home directory')
   const openclawDir = `${home}/.openclaw`
 
   // Resolve the preview URL up front: its origin must be allowlisted so the
   // Gateway accepts browser connections coming through the Daytona proxy.
   // The preview targets the local pairing proxy port, not the gateway itself.
-  const signed = await sandbox.getPreviewLink(LOCAL_PROXY_PORT)
-  const previewOrigin = new URL(signed.url).origin
+  const preview = await sandbox.ports.previewLink(LOCAL_PROXY_PORT)
+  if (MAKE_PUBLIC) await sandbox.ports.expose(LOCAL_PROXY_PORT, { public: true })
+  const previewOrigin = new URL(preview.url).origin
 
   // Read the user config and merge it with the base config
   const userConfig = JSON.parse(readFileSync(USER_CONFIG_PATH, 'utf8'))
@@ -203,14 +204,12 @@ async function main() {
 
   // Write the config to the sandbox
   console.log('Configuring OpenClaw...')
-  await sandbox.fs.createFolder(openclawDir, '755')
-  await sandbox.fs.uploadFile(Buffer.from(JSON.stringify(config, null, 2), 'utf8'), `${openclawDir}/openclaw.json`)
+  await sandbox.fs.mkdir(openclawDir, { mode: '0755' })
+  await sandbox.fs.writeText(`${openclawDir}/openclaw.json`, JSON.stringify(config, null, 2))
 
   // Start the gateway and wait until it is ready
-  const sessionId = 'openclaw-gateway'
   console.log('Starting OpenClaw...')
-  await sandbox.process.createSession(sessionId)
-  const cmdId = await startGatewayUntilReady(sandbox, sessionId)
+  const gateway = await startGatewayUntilReady(sandbox, home)
   console.log(
     PERSIST_SANDBOX
       ? '(Ctrl+C to stop the script; the sandbox keeps running)'
@@ -225,31 +224,30 @@ async function main() {
   // (idle timeout, proxy reset) while the gateway keeps running, so it must
   // NOT drive shutdown - waitForGatewayExit owns lifecycle.
   if (SHOW_LOGS) {
-    void sandbox.process
-      .getSessionCommandLogs(
-        sessionId,
-        cmdId,
-        (chunk) => process.stdout.write(chunk),
-        (chunk) => process.stderr.write(chunk),
-      )
-      .catch(() => {
-        // Ignore stream errors; waitForGatewayExit owns lifecycle.
-      })
+    void (async () => {
+      for await (const event of gateway.streamLogs()) {
+        if (event.type !== 'log') continue
+        if (event.frame.channel === 'stderr') process.stderr.write(event.frame.data)
+        else process.stdout.write(event.frame.data)
+      }
+    })().catch(() => {
+      // Ignore stream errors; waitForGatewayExit owns lifecycle.
+    })
   }
 
   // Pass the token in the URL fragment: fragments are never sent to servers,
   // so the token stays out of proxy/access logs and Referer headers. The
   // Control UI reads it, applies it, and strips it from the address bar.
-  const dashboardUrl = `${signed.url}#token=${gatewayToken}`
+  const dashboardUrl = `${preview.url}#token=${gatewayToken}`
 
   console.log(`\n\x1b[1m🔗 Secret link to Control UI: ${dashboardUrl}\x1b[0m`)
-  console.log('\nThe sandbox is private - open the link while signed in to Daytona.')
+  if (!MAKE_PUBLIC) console.log('\nThe preview is private - open the link while signed in to Daytona.')
   console.log(`\nOpenClaw is ready.`)
   console.log('--------------------------------')
 
   // Keep the process (and the auto-approval loop) alive until the gateway
   // process exits or the user presses Ctrl+C - not tied to the log stream.
-  await waitForGatewayExit(sandbox, sessionId, cmdId)
+  await waitForGatewayExit(gateway)
   await shutdown()
 }
 
