@@ -50,7 +50,7 @@ Copy `.env.example` to `.env` and fill in:
 |---|---|---|
 | `DAYTONA_API_KEY` | yes | Get one from the [Daytona Dashboard](https://app.daytona.com/dashboard/keys). It needs the `write:sandboxes`, `delete:sandboxes` and `read:secrets` permissions, plus `write:secrets` if the example should create the Secret for you |
 | `ANTHROPIC_API_KEY` | yes | For this agent's default model, `anthropic/claude-sonnet-4-6`. Required only if you don't override `MODEL`. (Flue itself has no default; our `bug-fix.ts` picks one.) |
-| `GITHUB_TOKEN` | no² | Personal Access Token (classic) with `repo` scope, used by `gh` and git inside the sandbox. Create at [github.com/settings/tokens](https://github.com/settings/tokens) |
+| `GITHUB_TOKEN` | no² | Personal Access Token (classic) with `repo` scope, used only to create the `github-token` Daytona Secret. The sandbox gets that Secret as `GH_TOKEN`, not this variable. Create at [github.com/settings/tokens](https://github.com/settings/tokens) |
 | `MODEL` | no | Override this agent's default. Any `provider/model-id` recognized by [`@mariozechner/pi-ai`](https://www.npmjs.com/package/@mariozechner/pi-ai). Examples: `anthropic/claude-opus-4-7`, `openai/gpt-5.5` |
 | `DEMO_REPO` | no¹ | Default target fork in `<owner>/<repo>` form (e.g. `your-username/your-fork`). Used when the webhook payload omits `repo` |
 | `DEMO_ISSUE` | no¹ | Default issue number (e.g. `284`). Used when the webhook payload omits `issueNumber` |
