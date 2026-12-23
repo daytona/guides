@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import base64
 import json
-import math
 import os
 import shlex
 import subprocess
@@ -17,14 +16,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from daytona import (
-    Daytona,
-    DaytonaConfig,
-)
-from daytona.v0 import (
-    CreateSandboxFromSnapshotParams,
-    SandboxClass,
-)
+from daytona import Daytona
+from daytona.v2 import Resources
+
 from .config import (
     WORKER_DIRECTORY,
     Config,
@@ -35,15 +29,19 @@ from .config import (
     worker_command,
     worker_environment,
 )
-from .sandbox_class import snapshot_sandbox_class
-from .worker_windows import start_windows_worker_process
-
 _CURSOR_API_BASE = "https://api.cursor.com"
 _PROC_ROOT = "/proc"
 _WORKER_PID_PATH = "/tmp/cursor-self-hosted/worker.pid"
 _WORKER_LOG_PATH = "/tmp/cursor-self-hosted/worker.log"
 _WORKER_STARTUP_DELAY_SECONDS = 0.1
-_SANDBOX_DELETION_POLL_SECONDS = 0.1
+_SANDBOX_DELETION_POLL_SECONDS = 0.5
+# 1 core is 2 vCPUs. Each active worker runs one sandbox of this size.
+SANDBOX_RESOURCES = Resources(cpu=1, memory_mib=8192, disk_mib=10240)
+# The sandbox is deleted this long after it starts even if its worker still runs;
+# 24 hours is the longest lifetime a sandbox can have.
+SANDBOX_LIFETIME_SECONDS = 86400
+# Daytona's minimum idle timeout.
+_MIN_IDLE_SECONDS = 60
 
 
 @dataclass(frozen=True)
@@ -54,17 +52,6 @@ class SpawnResult:
     sandbox_name: str
     worker_id: str
     request_id: str
-    sandbox_class: str
-
-
-def _is_not_found(error: BaseException) -> bool:
-    status_code = getattr(error, "status_code", None)
-    if status_code is None:
-        return False
-    try:
-        return int(status_code) == 404
-    except (TypeError, ValueError):
-        return False
 
 
 def _worker_launch_command(config: Config) -> str:
@@ -131,7 +118,8 @@ def release_claim(config: Config, request_id: str) -> None:
     ).decode("ascii")
     request = urllib.request.Request(
         url,
-        data=b"",
+        # No body: urllib would label an empty body as a form (HTTP 415).
+        data=None,
         method="POST",
         headers={"Authorization": f"Basic {credentials}"},
     )
@@ -143,7 +131,6 @@ def start_monitor(
     config: Config,
     sandbox_id: str,
     worker_pid: str,
-    sandbox_class: str,
 ) -> None:
     """Start the host cleanup monitor without forwarding Cursor credentials."""
 
@@ -151,11 +138,8 @@ def start_monitor(
         "DAYTONA_API_KEY": config.daytona_api_key,
         "SANDBOX_ID": sandbox_id,
         "WORKER_PID": worker_pid,
-        "SANDBOX_CLASS": sandbox_class,
         "MONITOR_POLL_SECONDS": str(config.monitor_poll_seconds),
     }
-    if config.daytona_target is not None:
-        monitor_environment["DAYTONA_TARGET"] = config.daytona_target
     subprocess.Popen(
         [sys.executable, "-m", "cursor_self_hosted.monitor"],
         env=monitor_environment,
@@ -172,67 +156,58 @@ def spawn_worker(
     daytona: Any,
     *,
     release_claim: Callable[[str], None],
-    start_monitor: Callable[[Config, str, str, str], None],
+    start_monitor: Callable[[Config, str, str], None],
 ) -> SpawnResult:
     """Replace the deterministic sandbox, then launch its Cursor worker."""
 
-    snapshot = daytona.v0.snapshot.get(config.snapshot_name)
-    sandbox_class = snapshot_sandbox_class(snapshot)
-    sandbox_class_name = sandbox_class.value
     sandbox_name = sandbox_name_for(config.cursor_agent_worker_id)
     sandbox_to_cleanup: Any | None = None
 
     try:
-        try:
-            existing_sandbox = daytona.v0.get(sandbox_name)
-        except Exception as error:
-            if not _is_not_found(error):
-                raise
-        else:
-            existing_sandbox.delete(timeout=config.sandbox_create_timeout_seconds)
+        existing_sandboxes = daytona.v2.find_by_name(sandbox_name)
+        if existing_sandboxes:
+            for existing_sandbox in existing_sandboxes:
+                existing_sandbox.delete(timeout=config.sandbox_create_timeout_seconds)
             deadline = time.monotonic() + config.sandbox_create_timeout_seconds
-            while True:
+            # Search leaves destroyed sandboxes out, after a short lag.
+            while daytona.v2.find_by_name(sandbox_name):
                 if time.monotonic() >= deadline:
                     raise TimeoutError(
                         f"Timed out waiting for deleted sandbox {sandbox_name!r} "
                         "to become absent before creating its replacement"
                     )
-                try:
-                    daytona.v0.get(sandbox_name)
-                except Exception as error:
-                    if _is_not_found(error):
-                        break
-                    raise
                 time.sleep(_SANDBOX_DELETION_POLL_SECONDS)
 
-        auto_stop_minutes = max(
-            1, math.ceil(config.idle_release_timeout_seconds / 60)
-        )
-        sandbox = daytona.v0.create(
-            CreateSandboxFromSnapshotParams(
-                name=sandbox_name,
-                snapshot=config.snapshot_name,
-                labels=sandbox_labels(config, sandbox_class_name),
-                auto_stop_interval=auto_stop_minutes,
-                auto_delete_interval=0,
-            ),
-            timeout=config.sandbox_create_timeout_seconds,
+        sandbox = daytona.v2.create(
+            config.image_name,
+            name=sandbox_name,
+            labels=sandbox_labels(config),
+            resources=SANDBOX_RESOURCES,
+            # The monitor's checks count as activity. If the monitor dies, the
+            # sandbox is deleted once it has been idle for the worker's idle
+            # release timeout, and after SANDBOX_LIFETIME_SECONDS at the latest.
+            lifecycle_policy={
+                "timeout_seconds": SANDBOX_LIFETIME_SECONDS,
+                "on_timeout": "delete",
+                "idle_expiry_seconds": max(
+                    _MIN_IDLE_SECONDS, config.idle_release_timeout_seconds
+                ),
+                "on_idle_timeout": "delete",
+            },
+            wait_seconds=config.sandbox_create_timeout_seconds,
         )
         sandbox_to_cleanup = sandbox
 
-        if sandbox_class == SandboxClass.WINDOWS:
-            worker_pid = start_windows_worker_process(sandbox, config)
-        else:
-            response = sandbox.process.exec(
-                _worker_launch_command(config),
-                cwd="/home/daytona/workspace",
-                env=worker_environment(config),
-                timeout=config.sandbox_launch_timeout_seconds,
-            )
-            if getattr(response, "exit_code", 1) != 0:
-                raise RuntimeError("Cursor worker process failed to launch")
-            worker_pid = _parse_worker_pid(getattr(response, "result", ""))
-        start_monitor(config, str(sandbox.id), worker_pid, sandbox_class_name)
+        response = sandbox.exec(
+            _worker_launch_command(config),
+            cwd=WORKER_DIRECTORY,
+            env=worker_environment(config),
+            timeout=config.sandbox_launch_timeout_seconds,
+        )
+        if getattr(response, "exit_code", 1) != 0:
+            raise RuntimeError("Cursor worker process failed to launch")
+        worker_pid = _parse_worker_pid(getattr(response, "stdout", ""))
+        start_monitor(config, str(sandbox.id), worker_pid)
     except Exception:
         try:
             release_claim(config.cursor_request_id)
@@ -260,7 +235,6 @@ def spawn_worker(
         sandbox_name=sandbox_name,
         worker_id=config.cursor_agent_worker_id,
         request_id=config.cursor_request_id,
-        sandbox_class=sandbox_class_name,
     )
 
 
@@ -290,9 +264,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if os.environ.get(_DETACHED_FLAG) != "1":
         # The Cursor controller SIGKILLs the spawn hook's process group after
-        # 60 seconds; a Windows sandbox can take longer to boot. Provision in a
-        # detached copy that shares this stderr/stdout, and relay its exit
-        # status only if it finishes inside the window.
+        # 60 seconds, and replacing a sandbox plus creating a new one can take
+        # longer. Provision in a detached copy that shares this stderr/stdout,
+        # and relay its exit status only if it finishes inside the window.
         child = subprocess.Popen(
             [sys.executable, "-m", "cursor_self_hosted.spawn"],
             env={**os.environ, _DETACHED_FLAG: "1"},
@@ -313,14 +287,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         parsed_config = Config.from_env(os.environ)
         config = parsed_config
-        daytona = Daytona(
-            DaytonaConfig(
-                api_key=parsed_config.daytona_api_key,
-                target=parsed_config.daytona_target,
-            )
-        )
-        # The SDK initializes the v0 client lazily; keep startup errors in this handler.
-        _ = daytona.v0
+        # The client reads DAYTONA_API_KEY from the environment.
+        daytona = Daytona()
         result = spawn_worker(
             parsed_config,
             daytona,
@@ -344,7 +312,6 @@ def main(argv: list[str] | None = None) -> int:
                 "sandbox_name": result.sandbox_name,
                 "worker_id": result.worker_id,
                 "request_id": result.request_id,
-                "sandbox_class": result.sandbox_class,
             },
             separators=(",", ":"),
         )

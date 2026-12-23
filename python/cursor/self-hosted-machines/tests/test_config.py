@@ -25,7 +25,7 @@ REQUIRED_NAMES = (
     "CURSOR_POOL",
     "CURSOR_REQUEST_ID",
     "DAYTONA_API_KEY",
-    "SNAPSHOT_NAME",
+    "IMAGE_NAME",
 )
 
 
@@ -48,7 +48,7 @@ def test_whitespace_only_required_values_are_missing(
     env = {
         **valid_env,
         "DAYTONA_API_KEY": " \t ",
-        "SNAPSHOT_NAME": "\r\n",
+        "IMAGE_NAME": "\r\n",
         "CURSOR_API_KEY": "   ",
     }
 
@@ -57,14 +57,14 @@ def test_whitespace_only_required_values_are_missing(
 
     assert str(caught.value) == (
         "Missing required environment variables: "
-        "CURSOR_API_KEY, DAYTONA_API_KEY, SNAPSHOT_NAME"
+        "CURSOR_API_KEY, DAYTONA_API_KEY, IMAGE_NAME"
     )
 
 
 def test_environment_values_are_trimmed_without_mutating_the_input() -> None:
     env = {
         "DAYTONA_API_KEY": "  daytona-key-test  ",
-        "SNAPSHOT_NAME": "  snapshot-test  ",
+        "IMAGE_NAME": "  image-test  ",
         "CURSOR_API_KEY": "  cursor-key-test  ",
         "CURSOR_AGENT_WORKER_ID": "  worker-123  ",
         "CURSOR_POOL": "  pool-test  ",
@@ -80,7 +80,7 @@ def test_environment_values_are_trimmed_without_mutating_the_input() -> None:
     config = config_from_env(env)
 
     assert config.daytona_api_key == "daytona-key-test"
-    assert config.snapshot_name == "snapshot-test"
+    assert config.image_name == "image-test"
     assert config.cursor_api_key == "cursor-key-test"
     assert config.cursor_agent_worker_id == "worker-123"
     assert config.cursor_pool == "pool-test"
@@ -93,16 +93,12 @@ def test_environment_values_are_trimmed_without_mutating_the_input() -> None:
     assert env == original
 
 
-def test_daytona_target_is_trimmed_and_optional(
+def test_daytona_target_is_no_longer_part_of_the_configuration(
     valid_env: dict[str, str],
 ) -> None:
-    targeted = config_from_env(
-        {**valid_env, "DAYTONA_TARGET": "  eu-central-1  "}
-    )
-    defaulted = config_from_env(valid_env)
+    config = config_from_env({**valid_env, "DAYTONA_TARGET": "eu-central-1"})
 
-    assert targeted.daytona_target == "eu-central-1"
-    assert defaulted.daytona_target is None
+    assert not hasattr(config, "daytona_target")
 
 
 @pytest.mark.parametrize(
@@ -235,11 +231,10 @@ def test_sandbox_labels_contain_exact_claim_identity() -> None:
         cursor_pool="pool-test",
     )
 
-    assert sandbox_labels(cast(Any, config), "linux-vm") == {
+    assert sandbox_labels(cast(Any, config)) == {
         "cursor.worker_id": "worker-123",
         "cursor.request_id": "request-456",
         "cursor.pool": "pool-test",
-        "cursor.sandbox_class": "linux-vm",
     }
 
 
@@ -269,7 +264,7 @@ def test_worker_environment_contains_only_worker_credentials_and_optional_name(
 ) -> None:
     config = SimpleNamespace(
         daytona_api_key="host-only-daytona-key-test",
-        snapshot_name="host-only-snapshot",
+        image_name="host-only-image",
         cursor_api_key="cursor-key-test",
         cursor_agent_worker_id="worker-123",
         cursor_pool="pool-test",
@@ -289,7 +284,7 @@ def test_worker_environment_contains_only_worker_credentials_and_optional_name(
     assert environment == expected_environment
     assert {
         "DAYTONA_API_KEY",
-        "SNAPSHOT_NAME",
+        "IMAGE_NAME",
         "CURSOR_POOL",
         "CURSOR_REQUEST_ID",
         "CURSOR_API_URL",

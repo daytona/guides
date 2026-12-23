@@ -15,6 +15,7 @@ DEFAULT_IDLE_RELEASE_TIMEOUT_SECONDS = 900
 DEFAULT_MONITOR_POLL_SECONDS = 5.0
 DEFAULT_SANDBOX_CREATE_TIMEOUT_SECONDS = 120
 DEFAULT_SANDBOX_LAUNCH_TIMEOUT_SECONDS = 60
+# The image runs as the `daytona` user (its Dockerfile sets USER daytona).
 WORKER_DIRECTORY = "/home/daytona/workspace"
 LINUX_CHECKOUT_HOOK_PATH = "/usr/local/bin/cursor-self-hosted-checkout"
 
@@ -26,8 +27,7 @@ class ConfigError(RuntimeError):
 @dataclass(frozen=True)
 class Config:
     daytona_api_key: str
-    daytona_target: str | None
-    snapshot_name: str
+    image_name: str
     cursor_api_key: str
     cursor_agent_worker_id: str
     cursor_pool: str
@@ -48,7 +48,7 @@ class Config:
             name: _optional_value(environment, name)
             for name in (
                 "DAYTONA_API_KEY",
-                "SNAPSHOT_NAME",
+                "IMAGE_NAME",
                 "CURSOR_API_KEY",
                 "CURSOR_AGENT_WORKER_ID",
                 "CURSOR_POOL",
@@ -69,8 +69,7 @@ class Config:
 
         return cls(
             daytona_api_key=cast(str, required["DAYTONA_API_KEY"]),
-            daytona_target=_optional_value(environment, "DAYTONA_TARGET"),
-            snapshot_name=cast(str, required["SNAPSHOT_NAME"]),
+            image_name=cast(str, required["IMAGE_NAME"]),
             cursor_api_key=cast(str, required["CURSOR_API_KEY"]),
             cursor_agent_worker_id=cast(
                 str, required["CURSOR_AGENT_WORKER_ID"]
@@ -122,12 +121,11 @@ def sandbox_name_for(worker_id: str) -> str:
     return f"cursor-{slug}-{digest}"
 
 
-def sandbox_labels(config: Config, sandbox_class: str) -> dict[str, str]:
+def sandbox_labels(config: Config) -> dict[str, str]:
     return {
         "cursor.worker_id": config.cursor_agent_worker_id,
         "cursor.request_id": config.cursor_request_id,
         "cursor.pool": config.cursor_pool,
-        "cursor.sandbox_class": sandbox_class,
     }
 
 

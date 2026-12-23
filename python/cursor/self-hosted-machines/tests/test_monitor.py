@@ -17,21 +17,20 @@ class FakeMonitorConfig:
     sandbox_id: str = "sandbox-123"
     worker_pid: str = "4242"
     poll_seconds: float = 0.25
-    sandbox_class: str = "container"
 
 
-
-def test_monitor_config_keeps_snapshot_sandbox_class() -> None:
+def test_monitor_config_needs_only_host_values() -> None:
     config = monitor_module.MonitorConfig.from_env(
         {
             "DAYTONA_API_KEY": "daytona-key-test",
             "SANDBOX_ID": "sandbox-123",
             "WORKER_PID": "4242",
-            "SANDBOX_CLASS": "windows",
         }
     )
 
-    assert config.sandbox_class == "windows"
+    assert config.sandbox_id == "sandbox-123"
+    assert config.worker_pid == "4242"
+
 
 class NotFoundError(Exception):
     status_code = 404
@@ -42,17 +41,17 @@ class TransientInspectionError(Exception):
 
 
 class FakeExecResponse:
-    def __init__(self, exit_code: int, result: str = "") -> None:
+    def __init__(self, exit_code: int, stdout: str = "") -> None:
         self.exit_code = exit_code
-        self.result = result
+        self.stdout = stdout
 
 
-class FakeProcess:
+class FakeExec:
     def __init__(self, outcomes: list[FakeExecResponse | Exception]) -> None:
         self.outcomes = list(outcomes)
         self.calls: list[dict[str, Any]] = []
 
-    def exec(
+    def __call__(
         self,
         command: str,
         cwd: str | None = None,
@@ -76,7 +75,7 @@ class FakeSandbox:
         outcomes: list[FakeExecResponse | Exception],
         delete_error: Exception | None = None,
     ) -> None:
-        self.process = FakeProcess(outcomes)
+        self.exec = FakeExec(outcomes)
         self.delete_error = delete_error
         self.delete_calls = 0
 
@@ -115,7 +114,7 @@ class MonitorWorkerTests(unittest.TestCase):
         monitor_worker = monitor_module.monitor_worker
         return monitor_worker(
             cast(Any, config or FakeMonitorConfig()),
-            SimpleNamespace(v0=daytona),
+            SimpleNamespace(v2=daytona),
             sleep=cast(Any, sleeps.append),
         )
 
@@ -142,23 +141,10 @@ class MonitorWorkerTests(unittest.TestCase):
     def test_inspection_command_uses_non_login_shell(self) -> None:
         inspection_command = monitor_module._inspection_command
 
-        command = inspection_command("4242", "container")
+        command = inspection_command("4242")
 
         self.assertTrue(command.startswith("sh -c "))
         self.assertNotIn("sh -lc", command)
-
-    def test_windows_inspection_uses_windows_process_check(self) -> None:
-        with patch.object(
-            monitor_module,
-            "windows_inspection_command",
-            return_value="windows-check",
-            create=True,
-        ) as windows_check:
-            command = monitor_module._inspection_command("4242", "windows")
-
-        self.assertEqual(command, "windows-check")
-        windows_check.assert_called_once_with("4242")
-
 
     def test_inspection_fails_closed_when_live_process_stat_is_missing(self) -> None:
         inspection_command = monitor_module._inspection_command
@@ -169,7 +155,7 @@ class MonitorWorkerTests(unittest.TestCase):
             patch.object(monitor_module, "_PROC_ROOT", proc_root),
         ):
             completed = subprocess.run(
-                inspection_command(str(process.pid), "container"),
+                inspection_command(str(process.pid)),
                 shell=True,
                 check=False,
                 capture_output=True,
@@ -194,7 +180,7 @@ class MonitorWorkerTests(unittest.TestCase):
             )
             with patch.object(monitor_module, "_PROC_ROOT", proc_root):
                 completed = subprocess.run(
-                    inspection_command(str(process.pid), "container"),
+                    inspection_command(str(process.pid)),
                     shell=True,
                     check=False,
                     capture_output=True,
@@ -209,8 +195,8 @@ class MonitorWorkerTests(unittest.TestCase):
     def test_worker_exit_deletes_the_sandbox(self) -> None:
         sandbox = FakeSandbox(
             [
-                FakeExecResponse(exit_code=0, result="running"),
-                FakeExecResponse(exit_code=1, result="exited"),
+                FakeExecResponse(exit_code=0, stdout="running"),
+                FakeExecResponse(exit_code=1, stdout="exited"),
             ]
         )
         daytona = FakeDaytona(sandbox)
@@ -220,8 +206,8 @@ class MonitorWorkerTests(unittest.TestCase):
 
         self.assertEqual(status, 0)
         self.assertEqual(daytona.get_calls, ["sandbox-123"])
-        self.assertEqual(len(sandbox.process.calls), 2)
-        for inspection in sandbox.process.calls:
+        self.assertEqual(len(sandbox.exec.calls), 2)
+        for inspection in sandbox.exec.calls:
             self.assertIn("4242", inspection["command"])
         self.assertEqual(sleeps, [0.25])
         self.assertEqual(sandbox.delete_calls, 1)
@@ -240,12 +226,12 @@ class MonitorWorkerTests(unittest.TestCase):
         sandbox = FakeSandbox(
             [
                 TransientInspectionError("first temporary service failure"),
-                FakeExecResponse(exit_code=0, result="running"),
+                FakeExecResponse(exit_code=0, stdout="running"),
                 TransientInspectionError("second temporary service failure"),
-                FakeExecResponse(exit_code=0, result="running"),
+                FakeExecResponse(exit_code=0, stdout="running"),
                 TransientInspectionError("third temporary service failure"),
-                FakeExecResponse(exit_code=0, result="running"),
-                FakeExecResponse(exit_code=1, result="exited"),
+                FakeExecResponse(exit_code=0, stdout="running"),
+                FakeExecResponse(exit_code=1, stdout="exited"),
             ]
         )
         sleeps: list[float] = []
@@ -253,13 +239,13 @@ class MonitorWorkerTests(unittest.TestCase):
         status = self.monitor(FakeDaytona(sandbox), sleeps)
 
         self.assertEqual(status, 0)
-        self.assertEqual(len(sandbox.process.calls), 7)
+        self.assertEqual(len(sandbox.exec.calls), 7)
         self.assertEqual(sleeps, [0.25] * 6)
         self.assertEqual(sandbox.delete_calls, 1)
 
     def test_not_found_during_delete_is_idempotent_success(self) -> None:
         sandbox = FakeSandbox(
-            [FakeExecResponse(exit_code=1, result="exited")],
+            [FakeExecResponse(exit_code=1, stdout="exited")],
             delete_error=NotFoundError("deleted concurrently"),
         )
 

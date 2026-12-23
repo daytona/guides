@@ -13,11 +13,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from daytona import Daytona, DaytonaConfig
+from daytona import Daytona
 
 from .config import ConfigError, redact
-from .sandbox_class import parse_sandbox_class
-from .worker_windows import windows_inspection_command
 
 _PROC_ROOT = "/proc"
 _DEFAULT_POLL_SECONDS = 5.0
@@ -29,10 +27,8 @@ class MonitorConfig:
     """Validated host-only settings for one cleanup monitor."""
 
     daytona_api_key: str
-    daytona_target: str | None
     sandbox_id: str
     worker_pid: str
-    sandbox_class: str
     poll_seconds: float
 
     @classmethod
@@ -43,7 +39,6 @@ class MonitorConfig:
                 "DAYTONA_API_KEY",
                 "SANDBOX_ID",
                 "WORKER_PID",
-                "SANDBOX_CLASS",
             )
         }
         missing = sorted(name for name, value in required.items() if value is None)
@@ -55,7 +50,6 @@ class MonitorConfig:
         worker_pid = required["WORKER_PID"]
         if worker_pid is None or not worker_pid.isdigit() or int(worker_pid) <= 0:
             raise ConfigError("WORKER_PID must be a positive numeric process ID")
-        sandbox_class = parse_sandbox_class(required["SANDBOX_CLASS"]).value
 
         poll_seconds = _positive_float(
             environment,
@@ -64,10 +58,8 @@ class MonitorConfig:
         )
         return cls(
             daytona_api_key=required["DAYTONA_API_KEY"] or "",
-            daytona_target=_environment_value(environment, "DAYTONA_TARGET"),
             sandbox_id=required["SANDBOX_ID"] or "",
             worker_pid=worker_pid,
-            sandbox_class=sandbox_class,
             poll_seconds=poll_seconds,
         )
 
@@ -110,10 +102,7 @@ def _is_not_found(error: BaseException) -> bool:
         return False
 
 
-def _inspection_command(worker_pid: str, sandbox_class: str) -> str:
-    if parse_sandbox_class(sandbox_class).value == "windows":
-        return windows_inspection_command(worker_pid)
-
+def _inspection_command(worker_pid: str) -> str:
     stat_path = shlex.quote(f"{_PROC_ROOT}/{worker_pid}/stat")
     inner = " && ".join(
         (
@@ -138,15 +127,17 @@ def monitor_worker(
     """Wait for a live worker to exit, then delete its sandbox."""
 
     try:
-        sandbox = daytona.v0.get(config.sandbox_id)
+        sandbox = daytona.v2.get(config.sandbox_id)
     except Exception as error:
         return 0 if _is_not_found(error) else 1
 
     inspection_errors = 0
-    command = _inspection_command(config.worker_pid, config.sandbox_class)
+    command = _inspection_command(config.worker_pid)
     while True:
         try:
-            response = sandbox.process.exec(command, timeout=30)
+            # Each check is a request to the sandbox, which also keeps its idle
+            # timeout from deleting it while the worker runs.
+            response = sandbox.exec(command, timeout=30)
         except Exception as error:
             if _is_not_found(error):
                 return 0
@@ -181,14 +172,8 @@ def main(argv: list[str] | None = None) -> int:
     config: MonitorConfig | None = None
     try:
         config = MonitorConfig.from_env(os.environ)
-        daytona = Daytona(
-            DaytonaConfig(
-                api_key=config.daytona_api_key,
-                target=config.daytona_target,
-            )
-        )
-        # The SDK initializes the v0 client lazily; keep startup errors in this handler.
-        _ = daytona.v0
+        # The client reads DAYTONA_API_KEY from the environment.
+        daytona = Daytona()
         status = monitor_worker(config, daytona)
     except Exception as error:
         secrets = (config.daytona_api_key,) if config is not None else ()

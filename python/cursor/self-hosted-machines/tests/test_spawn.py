@@ -22,8 +22,7 @@ from cursor_self_hosted.config import Config
 @dataclass(frozen=True)
 class FakeConfig:
     daytona_api_key: str = "test-daytona-key"
-    daytona_target: str | None = None
-    snapshot_name: str = "cursor-worker-snapshot-test"
+    image_name: str = "cursor-worker-image-test"
     cursor_api_key: str = "test-cursor-key"
     cursor_agent_worker_id: str = "worker-01"
     cursor_pool: str = "pool-test"
@@ -46,7 +45,7 @@ class NotFoundError(Exception):
 class FakeExecResponse:
     def __init__(self, exit_code: int = 0, result: str = "4242\n") -> None:
         self.exit_code = exit_code
-        self.result = result
+        self.stdout = result
 
 
 class FakeProcess:
@@ -99,6 +98,9 @@ class FakeSandbox:
         self.delete_calls = 0
         self.delete_timeouts: list[int | None] = []
 
+    def exec(self, command: str, **kwargs: Any) -> FakeExecResponse:
+        return self.process.exec(command, **kwargs)
+
     def delete(self, timeout: int | None = None) -> None:
         self.delete_calls += 1
         self.delete_timeouts.append(timeout)
@@ -108,31 +110,15 @@ class FakeSandbox:
             raise self.delete_error
 
 
-class FakeSnapshotClient:
-    def __init__(self, sandbox_class: str) -> None:
-        self.sandbox_class = sandbox_class
-        self.get_calls: list[str] = []
-
-    def get(self, name: str) -> object:
-        self.get_calls.append(name)
-        return SimpleNamespace(
-            name=name,
-            sandbox_class=SimpleNamespace(value=self.sandbox_class),
-        )
-
-
 class FakeDaytona:
     def __init__(
         self,
         create_error: Exception | None = None,
-        get_outcomes: list[FakeSandbox | Exception] | None = None,
-        *,
-        snapshot_class: str = "container",
+        get_outcomes: list[FakeSandbox | tuple[FakeSandbox, ...] | Exception] | None = None,
     ) -> None:
         self.sandboxes: dict[str, FakeSandbox] = {}
-        self.snapshot = FakeSnapshotClient(snapshot_class)
         self.create_error = create_error
-        self.get_outcomes: list[FakeSandbox | Exception] | None = (
+        self.get_outcomes: list[FakeSandbox | tuple[FakeSandbox, ...] | Exception] | None = (
             list(get_outcomes) if get_outcomes is not None else None
         )
         self.get_calls: list[str] = []
@@ -140,7 +126,8 @@ class FakeDaytona:
         self.created_sandboxes: list[FakeSandbox] = []
         self.lifecycle_events: list[str] = []
 
-    def get(self, name: str) -> FakeSandbox:
+    def find_by_name(self, name: str) -> tuple[FakeSandbox, ...]:
+        """`find_by_name` returns no sandboxes (recorded as 404) when none match."""
         self.get_calls.append(name)
         if self.get_outcomes is not None:
             outcome = (
@@ -148,22 +135,27 @@ class FakeDaytona:
                 if len(self.get_outcomes) > 1
                 else self.get_outcomes[0]
             )
+            if isinstance(outcome, NotFoundError):
+                self.lifecycle_events.append("get-error:404")
+                return ()
             if isinstance(outcome, Exception):
                 status = getattr(outcome, "status_code", type(outcome).__name__)
                 self.lifecycle_events.append(f"get-error:{status}")
                 raise outcome
-            self.lifecycle_events.append(f"get:{outcome.id}")
-            return outcome
+            matches = outcome if isinstance(outcome, tuple) else (outcome,)
+            self.lifecycle_events.append("get:" + ",".join(item.id for item in matches))
+            return matches
 
-        try:
-            sandbox = self.sandboxes[name]
-        except KeyError:
+        sandbox = self.sandboxes.get(name)
+        if sandbox is None:
             self.lifecycle_events.append("get-error:404")
-            raise NotFoundError(name) from None
+            return ()
         self.lifecycle_events.append(f"get:{sandbox.id}")
-        return sandbox
+        return (sandbox,)
 
-    def create(self, params: Any, timeout: int | None = None) -> FakeSandbox:
+    def create(self, image: str, **options: Any) -> FakeSandbox:
+        params = {"image": image, **options}
+        timeout = options.get("wait_seconds")
         self.create_calls.append((params, timeout))
         if self.create_error is not None:
             raise self.create_error
@@ -222,7 +214,8 @@ class ReleaseClaimTests(unittest.TestCase):
             base64.b64decode(encoded_credentials).decode("utf-8"),
             f"{service_key}:",
         )
-        self.assertEqual(request.data, b"")
+        self.assertIsNone(request.data)
+        self.assertIsNone(request.get_header("Content-type"))
         self.assertEqual(timeout, 30)
 
 
@@ -235,7 +228,6 @@ class MonitorLauncherTests(unittest.TestCase):
                 cast(Any, FakeConfig()),
                 "sandbox-123",
                 "4242",
-                "linux-vm",
             )
 
         popen.assert_called_once_with(
@@ -244,7 +236,6 @@ class MonitorLauncherTests(unittest.TestCase):
                 "DAYTONA_API_KEY": "test-daytona-key",
                 "SANDBOX_ID": "sandbox-123",
                 "WORKER_PID": "4242",
-                "SANDBOX_CLASS": "linux-vm",
                 "MONITOR_POLL_SECONDS": "0.25",
             },
             stdin=subprocess.DEVNULL,
@@ -277,7 +268,7 @@ class SpawnWorkerTests(unittest.TestCase):
         spawn_worker = spawn_module.spawn_worker
         return spawn_worker(
             self.config,
-            SimpleNamespace(v0=daytona),
+            SimpleNamespace(v2=daytona),
             release_claim=self.release_claim,
             start_monitor=cast(Any, self.start_monitor),
         )
@@ -325,7 +316,28 @@ class SpawnWorkerTests(unittest.TestCase):
         self.assertEqual(result.request_id, "request-01")
         self.assertEqual(
             self.monitors,
-            [(self.config, "sandbox-123", "4242", "container")],
+            [(self.config, "sandbox-123", "4242")],
+        )
+
+    def test_every_sandbox_with_the_worker_name_is_deleted_before_create(self) -> None:
+        daytona = FakeDaytona()
+        first = FakeSandbox(sandbox_id="sandbox-old-1", lifecycle_events=daytona.lifecycle_events)
+        second = FakeSandbox(sandbox_id="sandbox-old-2", lifecycle_events=daytona.lifecycle_events)
+        daytona.get_outcomes = [(first, second), NotFoundError("cursor-worker-01")]
+
+        self.spawn(daytona)
+
+        self.assertEqual(first.delete_calls, 1)
+        self.assertEqual(second.delete_calls, 1)
+        self.assertEqual(
+            daytona.lifecycle_events,
+            [
+                "get:sandbox-old-1,sandbox-old-2",
+                "delete:sandbox-old-1",
+                "delete:sandbox-old-2",
+                "get-error:404",
+                "create:cursor-worker-01",
+            ],
         )
 
     def test_create_waits_until_replacement_get_returns_not_found(self) -> None:
@@ -383,7 +395,7 @@ class SpawnWorkerTests(unittest.TestCase):
         self.assertEqual(self.released_claims, ["request-01"])
         self.assertEqual(self.monitors, [])
 
-    def test_create_uses_snapshot_labels_auto_stop_fallback_and_delete_on_stop(self) -> None:
+    def test_create_uses_image_labels_and_idle_delete_fallback(self) -> None:
         daytona = FakeDaytona()
 
         self.spawn(daytona)
@@ -391,58 +403,38 @@ class SpawnWorkerTests(unittest.TestCase):
         self.assertEqual(len(daytona.create_calls), 1)
         params, timeout = daytona.create_calls[0]
         self.assertEqual(parameter(params, "name"), "cursor-worker-01")
-        self.assertEqual(parameter(params, "snapshot"), "cursor-worker-snapshot-test")
+        self.assertEqual(parameter(params, "image"), "cursor-worker-image-test")
         self.assertEqual(
             parameter(params, "labels"),
             {
                 "cursor.worker_id": "worker-01",
                 "cursor.request_id": "request-01",
                 "cursor.pool": "pool-test",
-                "cursor.sandbox_class": "container",
             },
         )
-        self.assertGreater(parameter(params, "auto_stop_interval"), 0)
-        self.assertGreaterEqual(
-            parameter(params, "auto_stop_interval") * 60,
-            self.config.idle_release_timeout_seconds,
+        self.assertEqual(
+            parameter(params, "lifecycle_policy"),
+            {
+                "timeout_seconds": spawn_module.SANDBOX_LIFETIME_SECONDS,
+                "on_timeout": "delete",
+                "idle_expiry_seconds": self.config.idle_release_timeout_seconds,
+                "on_idle_timeout": "delete",
+            },
         )
-        self.assertEqual(parameter(params, "auto_delete_interval"), 0)
+        self.assertEqual(spawn_module.SANDBOX_LIFETIME_SECONDS, 86400)
+        self.assertNotIn("idempotency_key", params)
+        self.assertIs(parameter(params, "resources"), spawn_module.SANDBOX_RESOURCES)
         self.assertEqual(timeout, 120)
 
-    def test_snapshot_class_drives_labels_result_and_monitor(self) -> None:
-        daytona = FakeDaytona(snapshot_class="linux-vm")
+    def test_idle_timeout_is_at_least_daytonas_minimum(self) -> None:
+        self.config = FakeConfig(idle_release_timeout_seconds=5)
+        daytona = FakeDaytona()
 
-        result = self.spawn(daytona)
+        self.spawn(daytona)
 
         params, _ = daytona.create_calls[0]
         self.assertEqual(
-            parameter(params, "labels")["cursor.sandbox_class"],
-            "linux-vm",
-        )
-        self.assertEqual(result.sandbox_class, "linux-vm")
-        self.assertEqual(
-            self.monitors,
-            [(self.config, "sandbox-123", "4242", "linux-vm")],
-        )
-
-    def test_windows_snapshot_uses_windows_worker_launcher(self) -> None:
-        daytona = FakeDaytona(snapshot_class="windows")
-
-        with patch.object(
-            spawn_module,
-            "start_windows_worker_process",
-            return_value="4242",
-            create=True,
-        ) as launcher:
-            result = self.spawn(daytona)
-
-        sandbox = daytona.sandboxes["cursor-worker-01"]
-        launcher.assert_called_once_with(sandbox, self.config)
-        self.assertEqual(sandbox.process.calls, [])
-        self.assertEqual(result.sandbox_class, "windows")
-        self.assertEqual(
-            self.monitors,
-            [(self.config, "sandbox-123", "4242", "windows")],
+            parameter(params, "lifecycle_policy")["idle_expiry_seconds"], 60
         )
 
     def test_worker_shell_commands_use_non_login_sh(self) -> None:
@@ -474,7 +466,7 @@ class SpawnWorkerTests(unittest.TestCase):
             },
         )
         self.assertNotIn("DAYTONA_API_KEY", launch["env"])
-        self.assertNotIn("SNAPSHOT_NAME", launch["env"])
+        self.assertNotIn("IMAGE_NAME", launch["env"])
         self.assertNotIn("CURSOR_API_URL", launch["env"])
         self.assertNotIn("CURSOR_API_ENDPOINT", launch["env"])
         self.assertNotIn("CURSOR_REQUEST_ID", launch["env"])
@@ -488,7 +480,7 @@ class SpawnWorkerTests(unittest.TestCase):
         config = Config.from_env(
             {
                 "DAYTONA_API_KEY": "test-daytona-key",
-                "SNAPSHOT_NAME": "cursor-worker-snapshot-test",
+                "IMAGE_NAME": "cursor-worker-image-test",
                 "CURSOR_API_KEY": "test-cursor-key",
                 "CURSOR_AGENT_WORKER_ID": "worker-01",
                 "CURSOR_POOL": "pool-test",
@@ -501,7 +493,7 @@ class SpawnWorkerTests(unittest.TestCase):
 
         spawn_worker(
             config,
-            SimpleNamespace(v0=daytona),
+            SimpleNamespace(v2=daytona),
             release_claim=self.release_claim,
             start_monitor=cast(Any, self.start_monitor),
         )
@@ -523,7 +515,7 @@ class SpawnWorkerTests(unittest.TestCase):
         self.assertEqual(result.request_id, "request-01")
         self.assertEqual(
             self.monitors,
-            [(self.config, "sandbox-123", "4242", "container")],
+            [(self.config, "sandbox-123", "4242")],
         )
 
     def test_detached_launch_rejects_zombie_worker_during_startup_check(
@@ -600,8 +592,8 @@ class SpawnWorkerTests(unittest.TestCase):
         )
         original_create = daytona.create
 
-        def create_failed_sandbox(params: Any, timeout: int | None = None) -> FakeSandbox:
-            original_create(params, timeout)
+        def create_failed_sandbox(image: str, **options: Any) -> FakeSandbox:
+            original_create(image, **options)
             daytona.sandboxes["cursor-worker-01"] = failed
             return failed
 
@@ -638,10 +630,8 @@ class SpawnWorkerTests(unittest.TestCase):
         original_create = daytona.create
         release_attempts: list[str] = []
 
-        def create_failed_sandbox(
-            params: Any, timeout: int | None = None
-        ) -> FakeSandbox:
-            original_create(params, timeout)
+        def create_failed_sandbox(image: str, **options: Any) -> FakeSandbox:
+            original_create(image, **options)
             daytona.sandboxes["cursor-worker-01"] = failed
             return failed
 
@@ -659,7 +649,7 @@ class SpawnWorkerTests(unittest.TestCase):
         ):
             spawn_worker(
                 config,
-                SimpleNamespace(v0=daytona),
+                SimpleNamespace(v2=daytona),
                 release_claim=fail_release,
                 start_monitor=cast(Any, self.start_monitor),
             )
@@ -696,7 +686,6 @@ class SpawnCommandTests(unittest.TestCase):
             sandbox_name="cursor-worker-01",
             worker_id="worker-01",
             request_id="request-01",
-            sandbox_class="linux-vm",
         )
         output = io.StringIO()
 
@@ -707,7 +696,7 @@ class SpawnCommandTests(unittest.TestCase):
 
         with (
             patch.object(spawn_module, "Config", ConfigFactory, create=True),
-            patch.object(spawn_module, "Daytona", lambda *args, **kwargs: SimpleNamespace(v0=FakeDaytona()), create=True),
+            patch.object(spawn_module, "Daytona", lambda *args, **kwargs: SimpleNamespace(v2=FakeDaytona()), create=True),
             patch.object(spawn_module, "release_claim", lambda *args: None, create=True),
             patch.object(spawn_module, "start_monitor", lambda *args: None, create=True),
             patch.object(spawn_module, "spawn_worker", return_value=result, create=True),
@@ -726,7 +715,6 @@ class SpawnCommandTests(unittest.TestCase):
                 "sandbox_name": "cursor-worker-01",
                 "worker_id": "worker-01",
                 "request_id": "request-01",
-                "sandbox_class": "linux-vm",
             },
         )
 
@@ -754,7 +742,7 @@ class SpawnCommandTests(unittest.TestCase):
             patch.object(
                 spawn_module,
                 "Daytona",
-                lambda *args, **kwargs: SimpleNamespace(v0=FakeDaytona()),
+                lambda *args, **kwargs: SimpleNamespace(v2=FakeDaytona()),
                 create=True,
             ),
             patch.object(
