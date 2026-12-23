@@ -67,7 +67,7 @@ async function main(): Promise<void> {
 
   // Initialize the Codex SDK
   // Pass Codex only the sandbox's CA bundle, so no other environment variables reach the agent;
-  // Codex needs it to reach OpenAI through the proxy when the key is a Daytona Secret
+  // Codex needs it to reach OpenAI through the Daytona proxy that substitutes the Secret
   const env: Record<string, string> = process.env.SSL_CERT_FILE ? { SSL_CERT_FILE: process.env.SSL_CERT_FILE } : {}
   const codex = new Codex({ apiKey, env })
   const threadIdPath = '/tmp/codex-thread-id'
