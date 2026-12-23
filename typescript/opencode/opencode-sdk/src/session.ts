@@ -56,8 +56,9 @@ export class Session {
   }
 
   // Create a new OpenCode session and subscribe to its events.
-  static async create(baseUrl: string): Promise<Session> {
-    const client = createOpencodeClient({ baseUrl })
+  // The token authenticates every request to the server's private preview URL.
+  static async create(baseUrl: string, token: string): Promise<Session> {
+    const client = createOpencodeClient({ baseUrl, headers: { 'X-Daytona-Preview-Token': token } })
     const sessionRes = await client.session.create({ body: { title: 'Daytona query' } })
     const sessionId = sessionRes.data?.id
     if (!sessionId) throw new Error('Failed to create OpenCode session:' + sessionRes.error)
