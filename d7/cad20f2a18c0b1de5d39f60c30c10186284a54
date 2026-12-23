@@ -1,0 +1,19 @@
+typescript/openclaw/README.md
+  s_20b66a01f8e57a::t_26bab28ad907d3 48,50,58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d7cad20f2a18c0b1de5d39f60c30c10186284a54",
+  "prompts": {},
+  "sessions": {
+    "s_20b66a01f8e57a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5c6199cdffeFIPuPrEq4oq9n0",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
