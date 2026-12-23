@@ -7,6 +7,7 @@ import { Daytona } from '@daytona/sdk'
 import { Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
 import * as readline from 'readline'
+import { ensureSecret, SECRET_NAME } from './secret.js'
 import { GooseSession, formatPreview } from './session.js'
 
 dotenv.config()
@@ -19,13 +20,15 @@ async function main() {
     process.exit(1)
   }
 
-  if (!process.env.SANDBOX_OPENAI_API_KEY) {
-    console.error('Error: SANDBOX_OPENAI_API_KEY environment variable is not set')
-    console.error('Get an OpenAI API key from https://platform.openai.com/api-keys')
+  const daytona = new Daytona({ apiKey })
+
+  // Store the OpenAI key as a Daytona Secret; the sandbox only ever gets a placeholder for it
+  try {
+    await ensureSecret(daytona, process.env.OPENAI_API_KEY)
+  } catch (error) {
+    console.error(`Error: ${error instanceof Error ? error.message : error}`)
     process.exit(1)
   }
-
-  const daytona = new Daytona({ apiKey })
 
   let sandbox: Sandbox | undefined
   let session: GooseSession | undefined
@@ -47,7 +50,7 @@ async function main() {
   }
 
   try {
-    // Inject the OpenAI key and a fixed provider/model at create time, since a fresh
+    // Attach the OpenAI key and set a fixed provider/model at create time, since a fresh
     // sandbox has no `goose configure` history - without these, `goose run` would
     // fall back to an interactive setup wizard, which can't be answered headlessly.
     // GOOSE_MODE=auto approves tool calls automatically (otherwise each one would
@@ -63,12 +66,13 @@ async function main() {
     const image = await daytona.v2.images.pull('node:22-bookworm')
     sandbox = await daytona.v2.create(image.id, {
       env: {
-        OPENAI_API_KEY: process.env.SANDBOX_OPENAI_API_KEY,
         GOOSE_PROVIDER: 'openai',
         GOOSE_MODEL: 'gpt-4o',
         GOOSE_MODE: 'auto',
         GOOSE_DISABLE_KEYRING: '1',
       },
+      // OPENAI_API_KEY holds a placeholder; Daytona's proxy swaps in the real key on HTTPS requests to api.openai.com
+      secrets: [{ name: SECRET_NAME, env: 'OPENAI_API_KEY' }],
       // Delete the sandbox one hour after creation, even if this script never
       // cleans up. Raise timeoutSeconds for longer sessions.
       lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete' },
