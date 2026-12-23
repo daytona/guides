@@ -14,7 +14,7 @@ A coding agent powered by the [Amp Code CLI](https://ampcode.com/) running insid
 To run this example, you need to set the following environment variables:
 
 - `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.com/dashboard/keys). It needs the `write:sandboxes`, `delete:sandboxes` and `read:secrets` permissions, plus `write:secrets` if the example should create the Secret for you
-- `AMP_API_KEY`: Your Amp API key, needed by the Amp CLI. Use an access token from [Amp Security Settings](https://ampcode.com/settings/security#access-token), not a short-lived login session token. It is read only when the `amp-api-key` Daytona Secret does not exist yet, to create it; once the Secret exists, the key is not sent anywhere and you can remove it from `.env`. Leave it empty if you created the Secret in the Daytona Dashboard
+- `AMP_API_KEY`: Your Amp API key, needed by the Amp CLI. Use an access token from [Amp Security Settings](https://ampcode.com/settings/security#access-token), not a short-lived login session token. It is read only when the `amp-api-key` Daytona Secret does not exist yet, to create it; once the Secret exists, the value in `.env` is not sent anywhere (Daytona's proxy uses the stored Secret) and you can remove it. Leave it empty if you created the Secret in the Daytona Dashboard
 
 Copy `.env.example` to `.env` and fill in these variables.
 
@@ -32,7 +32,7 @@ To create the Secret yourself instead, for example with a `DAYTONA_API_KEY` that
 
 To rotate the key, update the Secret's value in the dashboard. Changing `AMP_API_KEY` in `.env` does not update an existing Secret. With a key that has `write:secrets`, you can also [delete the Secret](https://www.daytona.com/docs/secrets#delete-a-secret) after the example's sandbox is gone and run the example again with the new `AMP_API_KEY`; without it, recreate the Secret in the dashboard instead.
 
-In a production app, create the Secret once (dashboard, `daytona secret set`, or an admin script) and let the service only attach it by name, so it never holds the raw key or `write:secrets`. This example creates it inline to keep the quickstart to one command.
+In a production app, create the Secret once (dashboard, `daytona secret set`, or an admin script) and let the service only attach it by name, so it never holds the raw key or `write:secrets`. Secret names are not an access boundary: a key with `write:sandboxes` and `read:secrets` can attach any Secret in the project. This example creates it inline to keep the quickstart to one command.
 
 ## Setup
 
