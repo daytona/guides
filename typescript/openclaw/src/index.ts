@@ -11,6 +11,7 @@ import { randomBytes } from 'crypto'
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import { fileURLToPath } from 'url'
+import { ensureSecret, SECRET_NAME } from './secret.js'
 import { deepMerge, readEnvFile } from './utils.js'
 
 // Constants
@@ -28,7 +29,7 @@ const SANDBOX_LIFETIME_SECONDS = 24 * 60 * 60
 const OPENCLAW_VERSION = '2026.12.17'
 // OpenClaw needs Node.js 24, which the default Daytona image does not have, so
 // the sandbox runs from the official Node.js image with OpenClaw installed.
-// The first run builds the image; later runs reuse it.
+// The first run builds the image; later runs reuse it while Daytona keeps it.
 const SANDBOX_IMAGE = ImageBuilder.fromRegistry('node:24-bookworm').runCommands(
   `npm install -g openclaw@${OPENCLAW_VERSION}`,
 )
@@ -163,10 +164,30 @@ async function main() {
   // Create a new Daytona instance
   const daytona = new Daytona()
 
+  // .env.sandbox is for non-sensitive settings: everything in it is readable inside the sandbox
+  const sandboxEnv = readEnvFile(ENV_SANDBOX_PATH)
+  if (sandboxEnv.ANTHROPIC_API_KEY) {
+    console.error(
+      `Error: remove ANTHROPIC_API_KEY from .env.sandbox; it would pass the raw key into the sandbox. ` +
+        `The sandbox gets the key from the Daytona Secret '${SECRET_NAME}' (set ANTHROPIC_API_KEY in .env to create it).`,
+    )
+    process.exit(1)
+  }
+
+  // Store the Anthropic key as a Daytona Secret; the sandbox only ever gets a placeholder for it
+  try {
+    await ensureSecret(daytona, process.env.ANTHROPIC_API_KEY)
+  } catch (error) {
+    console.error(`Error: ${error instanceof Error ? error.message : error}`)
+    process.exit(1)
+  }
+
   // Create a new sandbox
   console.log('Creating Daytona sandbox...')
   const sandbox = await daytona.v2.createFromBuild(SANDBOX_IMAGE, {
-    env: readEnvFile(ENV_SANDBOX_PATH),
+    env: sandboxEnv,
+    // ANTHROPIC_API_KEY holds a placeholder; Daytona's proxy swaps in the real key on HTTPS requests to api.anthropic.com
+    secrets: [{ name: SECRET_NAME, env: 'ANTHROPIC_API_KEY' }],
     // Reserve 4 GiB of memory and 1 core (2 vCPUs) for the gateway and its agents
     resources: { cpu: 1, memoryMib: 4096 },
     lifecyclePolicy: { timeoutSeconds: SANDBOX_LIFETIME_SECONDS, onTimeout: 'delete' },
