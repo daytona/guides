@@ -11,6 +11,7 @@ import Anthropic from '@anthropic-ai/sdk'
 
 // Load environment variables from .env file
 dotenv.config()
+import { ensureSecret, SECRET_NAME } from './secret'
 import { renderMarkdown, GREEN, RESET } from './utils'
 
 // Printed by the Developer Agent (src/coding_agent.py) when it is ready for the next task
@@ -171,16 +172,16 @@ async function main() {
     process.exit(1)
   }
 
-  // SANDBOX_ANTHROPIC_API_KEY is optional - defaults to ANTHROPIC_API_KEY if not provided
-  const sandboxApiKey = process.env.SANDBOX_ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY
-  if (process.env.SANDBOX_ANTHROPIC_API_KEY) {
-    console.log('Using separate API key for Developer Agent sandbox')
-  } else {
-    console.log('Using shared API key for both agents (SANDBOX_ANTHROPIC_API_KEY not set)')
-  }
-
   // Initialize the Daytona client
   const daytona = new Daytona({ apiKey: daytonaApiKey })
+
+  // Store the Developer Agent's Anthropic key as a Daytona Secret; the sandbox only ever gets a placeholder for it
+  try {
+    await ensureSecret(daytona, process.env.ANTHROPIC_API_KEY)
+  } catch (error) {
+    console.error(`Error: ${error instanceof Error ? error.message : error}`)
+    process.exit(1)
+  }
 
   let sandbox: Sandbox | undefined
   let exiting = false
@@ -203,9 +204,8 @@ async function main() {
     // which has Python 3.12 and pip
     console.log('Creating Developer Agent sandbox...')
     sandbox = await daytona.v2.create({
-      env: {
-        ANTHROPIC_API_KEY: sandboxApiKey,
-      },
+      // ANTHROPIC_API_KEY holds a placeholder; Daytona's proxy swaps in the real key on HTTPS requests to api.anthropic.com
+      secrets: [{ name: SECRET_NAME, env: 'ANTHROPIC_API_KEY' }],
       // Claude Code is memory intensive, so we reserve 4 GiB of memory and 1 core (2 vCPUs)
       resources: { cpu: 1, memoryMib: 4096 },
       // Delete the sandbox after one hour, even if the cleanup handler never runs
