@@ -4,7 +4,7 @@
 """
 Run one long-lived Gemini Managed Agents worker in a Daytona sandbox.
 
-Creates a sandbox from the worker snapshot, starts
+Creates a sandbox from the worker image, starts
 `gemini-api environments connect` inside it, and prints the worker's log until
 you stop it with Ctrl-C. The worker leases the environment's interactions and
 runs their tool calls in /workspace. The sandbox is deleted on exit.
@@ -15,22 +15,30 @@ import signal
 import sys
 import time
 
-from daytona import Daytona
-from daytona.v0 import CreateSandboxFromSnapshotParams, DaytonaError, DaytonaNotFoundError, Sandbox
+from daytona import Daytona, DaytonaError, DaytonaNotFoundError
+from daytona.v2 import ProcessHandle
 
 import sandbox_lib
 
 POLL_SECONDS = 2
 RETRY_SECONDS = 10
+# The sandbox is deleted after this many seconds even while the worker runs (24 hours is the
+# longest lifetime a sandbox can have); start worker.py again to get a fresh one.
+SANDBOX_LIFETIME_SECONDS = 86400
+# Reading the worker log below counts as sandbox activity. If this script dies, the sandbox is
+# deleted after 15 minutes without activity.
+SANDBOX_IDLE_SECONDS = 900
+# How long creating the sandbox may take, retries included.
+CREATE_WAIT_SECONDS = 180
 
 
-def follow(sandbox: Sandbox, cmd_id: str) -> int:
+def follow(worker: ProcessHandle) -> int:
     """Print the worker's log as it grows and return its exit code once it stops."""
-    printed = 0
+    cursor = None
     while True:
         try:
-            exit_code = sandbox_lib.worker_exit_code(sandbox, cmd_id)
-            log = sandbox_lib.worker_log(sandbox, cmd_id)
+            exit_code = sandbox_lib.worker_exit_code(worker)
+            log, cursor = sandbox_lib.read_log(worker, cursor)
         except DaytonaNotFoundError:
             raise
         except DaytonaError as e:
@@ -39,8 +47,7 @@ def follow(sandbox: Sandbox, cmd_id: str) -> int:
             print(f"!! reading the worker log failed, retrying in {RETRY_SECONDS}s: {e}", file=sys.stderr, flush=True)
             time.sleep(RETRY_SECONDS)
             continue
-        print(log[printed:], end="", flush=True)
-        printed = len(log)
+        print(log, end="", flush=True)
         if exit_code is not None:
             return exit_code
         time.sleep(POLL_SECONDS)
@@ -56,23 +63,26 @@ def main() -> int:
     signal.signal(signal.SIGTERM, raise_keyboard_interrupt)
 
     daytona = Daytona()
-    sandbox = daytona.v0.create(
-        CreateSandboxFromSnapshotParams(
-            snapshot=sandbox_lib.snapshot_name(),
-            # The worker authenticates with the environment-scoped key, never with GEMINI_API_KEY.
-            env_vars={"GEMINI_ENVIRONMENT_KEY": os.environ["GEMINI_ENVIRONMENT_KEY"]},
-            labels={sandbox_lib.ENVIRONMENT_ID_LABEL: environment_id, sandbox_lib.MODE_LABEL: "connect"},
-            # Reading the worker log below counts as sandbox activity. If this script dies, the
-            # sandbox stops after 15 idle minutes and, because it is ephemeral, is deleted.
-            auto_stop_interval=15,
-            ephemeral=True,
-        ),
-        timeout=180,
+    sandbox = sandbox_lib.create_sandbox(
+        daytona,
+        sandbox_lib.image_name(),
+        labels={sandbox_lib.ENVIRONMENT_ID_LABEL: environment_id, sandbox_lib.MODE_LABEL: "connect"},
+        lifecycle_policy={
+            "timeout_seconds": SANDBOX_LIFETIME_SECONDS,
+            "on_timeout": "delete",
+            "idle_expiry_seconds": SANDBOX_IDLE_SECONDS,
+            "on_idle_timeout": "delete",
+        },
+        wait_seconds=CREATE_WAIT_SECONDS,
     )
     print(f"sandbox {sandbox.id} is up; connecting a worker to environment {environment_id}", flush=True)
     exit_code = 0
     try:
-        exit_code = follow(sandbox, sandbox_lib.start_worker(sandbox, "connect"))
+        # The worker authenticates with the environment-scoped key, never with GEMINI_API_KEY.
+        worker = sandbox_lib.start_worker(
+            sandbox, "connect", env={"GEMINI_ENVIRONMENT_KEY": os.environ["GEMINI_ENVIRONMENT_KEY"]}
+        )
+        exit_code = follow(worker)
         print(f"worker exited with code {exit_code}")
     except KeyboardInterrupt:
         print("\nstopping the worker")

@@ -23,16 +23,16 @@ ENVIRONMENTS_URL = "https://generativelanguage.googleapis.com/v1beta/environment
 def main() -> int:
     parser = argparse.ArgumentParser(description="Create a self-hosted Gemini Managed Agents environment.")
     parser.add_argument(
-        "--snapshot",
-        help="Daytona snapshot that provision_sandbox.py uses for this environment's sandboxes",
+        "--image",
+        help="Daytona image that provision_sandbox.py uses for this environment's sandboxes",
     )
     args = parser.parse_args()
     sandbox_lib.load_env()
 
     body: dict[str, Any] = {"mode": "self_hosted"}
-    if args.snapshot:
+    if args.image:
         # custom_config is passed through, unchanged, to the provisioner of every interaction.
-        body["custom_config"] = {"daytona": {"snapshot": args.snapshot}}
+        body["custom_config"] = {"daytona": {"image": args.image}}
 
     # google-genai 3.1 has no self-hosted environment fields yet, so call the REST API directly.
     try:
