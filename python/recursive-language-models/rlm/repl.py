@@ -24,10 +24,17 @@ from typing import TYPE_CHECKING, Callable
 import requests
 from rlm.types import CodeBlockResult
 
-from daytona.v0 import SessionExecuteRequest
-
 if TYPE_CHECKING:
-    from daytona.v0 import Sandbox
+    from daytona.v2 import ProcessHandle, Sandbox
+
+GATEWAY_ERROR_CODES = (502, 503, 504)
+
+
+def _is_gateway_error(error: Exception) -> bool:
+    """Whether an SDK call failed with a transient gateway error (502, 503, 504)."""
+    if getattr(error, "status_code", None) in GATEWAY_ERROR_CODES:
+        return True
+    return any(x in str(error) for x in ["502", "503", "504", "Bad Gateway"])
 
 
 def _retry_file_op(op_func, max_retries: int = 3, operation_name: str = "file operation"):
@@ -40,7 +47,7 @@ def _retry_file_op(op_func, max_retries: int = 3, operation_name: str = "file op
             last_error = e
             error_str = str(e)
             # Retry on redirect or gateway errors
-            if any(x in error_str for x in ["307", "302", "502", "503", "504", "Redirect", "Gateway"]):
+            if _is_gateway_error(e) or any(x in error_str for x in ["307", "302", "Redirect", "Gateway"]):
                 if attempt < max_retries - 1:
                     logger.warning(f"{operation_name} failed, retrying ({attempt + 1}/{max_retries}): {e}")
                     time.sleep(2 * (attempt + 1))
@@ -222,12 +229,14 @@ class DaytonaREPL:
         self.initial_variables = initial_variables or {}
 
         # Broker state
-        self.broker_session_id: str | None = None
+        self.broker_process: "ProcessHandle | None" = None
         self.broker_url: str | None = None
         self.broker_token: str | None = None
         self.poller_thread: Thread | None = None
         self.poller_stop: Event = Event()
         self._poller_lock: Lock = Lock()
+        # Responses not yet delivered to the broker, so a request is never handled twice
+        self._undelivered: dict[str, dict] = {}
 
         # REPL state
         self._final_answer: str | None = None
@@ -242,39 +251,28 @@ class DaytonaREPL:
 
         # Upload broker script with retry
         _retry_file_op(
-            lambda: self.sandbox.fs.upload_file(_BROKER_SCRIPT.encode("utf-8"), "/tmp/rlm_broker.py"),
+            lambda: self.sandbox.fs.write_bytes("/tmp/rlm_broker.py", _BROKER_SCRIPT.encode("utf-8")),
             operation_name="broker script upload",
         )
 
-        # Install flask in the conda environment (may already be installed)
-        logger.info("Installing flask in sandbox...")
+        # The sandbox image ships flask, requests and dill; a conda environment needs its own copy
         if self.conda_env:
-            install_cmd = f"conda run -n {self.conda_env} pip install flask requests dill -q"
-        else:
-            install_cmd = "pip install flask requests dill -q"
-        self.sandbox.process.exec(install_cmd, timeout=120)
+            logger.info("Installing flask in sandbox...")
+            self.sandbox.exec(
+                f"conda run -n {self.conda_env} pip install flask requests dill -q",
+                execution_timeout=120,
+            )
 
-        # Start broker in background session with conda env
-        self.broker_session_id = "rlm-broker"
-        self.sandbox.process.create_session(self.broker_session_id)
-
+        # Start broker as a background process with conda env
         if self.conda_env:
             broker_cmd = f"conda run -n {self.conda_env} python /tmp/rlm_broker.py"
         else:
             broker_cmd = "python /tmp/rlm_broker.py"
 
-        self.sandbox.process.execute_session_command(
-            self.broker_session_id,
-            SessionExecuteRequest(
-                command=broker_cmd,
-                run_async=True,
-            ),
-        )
+        self.broker_process = self.sandbox.process.start(broker_cmd)
 
-        # Get preview URL for HTTP communication
-        preview = self.sandbox.get_preview_link(self.BROKER_PORT)
-        self.broker_url = preview.url
-        self.broker_token = preview.token
+        # Get the (private) preview URL and its access token for HTTP communication
+        self._refresh_preview_link()
         logger.info(f"Broker URL: {self.broker_url}")
 
         # Wait for broker to be ready
@@ -285,6 +283,12 @@ class DaytonaREPL:
         self.poller_thread = Thread(target=self._poll_broker, daemon=True)
         self.poller_thread.start()
         logger.info("Broker poller thread started")
+
+    def _refresh_preview_link(self):
+        """Fetch the broker's preview URL and a fresh access token (tokens expire after a while)."""
+        preview = self.sandbox.ports.preview_link(self.BROKER_PORT)
+        self.broker_url = preview.url.rstrip("/")
+        self.broker_token = preview.token
 
     def _preview_headers(self) -> dict[str, str]:
         """Return headers required for preview URL authentication."""
@@ -324,21 +328,25 @@ class DaytonaREPL:
                     headers=self._preview_headers(),
                     timeout=self.LONG_POLL_TIMEOUT + 5,
                 )
+                if resp.status_code == 401:
+                    # The preview token expired: get a new one and poll again
+                    try:
+                        self._refresh_preview_link()
+                    except Exception as e:
+                        logger.debug(f"Failed to refresh the broker preview link: {e}")
+                        time.sleep(1)
+                    continue
 
                 for item in resp.json().get("pending", []):
                     request_id = item["id"]
                     req_data = item["request"]
 
-                    # Handle the request
-                    response = self._handle_request(req_data)
+                    # Handle the request (once: a response that failed to post is posted again)
+                    if request_id not in self._undelivered:
+                        self._undelivered[request_id] = self._handle_request(req_data)
 
                     # Post response back to broker
-                    session.post(
-                        f"{self.broker_url}/respond",
-                        headers=self._preview_headers(),
-                        json={"id": request_id, "response": response},
-                        timeout=10,
-                    )
+                    self._post_response(session, request_id, self._undelivered[request_id])
 
             except requests.RequestException as e:
                 if not self.poller_stop.is_set():
@@ -346,6 +354,29 @@ class DaytonaREPL:
                     time.sleep(1)
 
         logger.info("Broker poller stopped")
+
+    def _post_response(self, session: requests.Session, request_id: str, response: dict, attempts: int = 3) -> None:
+        """Post a response to the broker, refreshing an expired preview token and retrying failures."""
+        for attempt in range(attempts):
+            try:
+                resp = session.post(
+                    f"{self.broker_url}/respond",
+                    headers=self._preview_headers(),
+                    json={"id": request_id, "response": response},
+                    timeout=10,
+                )
+                if resp.ok or resp.status_code == 404:
+                    # Delivered, or the broker no longer waits for it
+                    self._undelivered.pop(request_id, None)
+                    return
+                if resp.status_code == 401:
+                    self._refresh_preview_link()
+            except Exception as e:
+                logger.debug(f"Posting the response for {request_id} failed: {e}")
+            if attempt < attempts - 1:
+                time.sleep(1)
+        # Still undelivered: the next poll returns the request again and the stored response is reposted
+        logger.warning(f"Could not deliver the response for {request_id} yet")
 
     def _handle_request(self, req_data: dict) -> dict:
         """Handle an rlm_query request from the sandbox."""
@@ -644,7 +675,7 @@ print(json.dumps({{
 
         # Write script to file to avoid shell escaping issues (with retry)
         _retry_file_op(
-            lambda: self.sandbox.fs.upload_file(script.encode("utf-8"), "/tmp/exec_script.py"),
+            lambda: self.sandbox.fs.write_bytes("/tmp/exec_script.py", script.encode("utf-8")),
             operation_name="exec script upload",
         )
 
@@ -658,12 +689,11 @@ print(json.dumps({{
         max_retries = 3
         for attempt in range(max_retries):
             try:
-                result = self.sandbox.process.exec(cmd, cwd=self.cwd, timeout=1800)
+                result = self.sandbox.exec(cmd, cwd=self.cwd, execution_timeout=1800)
                 break
             except Exception as e:
-                error_str = str(e)
                 # Retry on 502/503/504 gateway errors
-                if any(code in error_str for code in ["502", "503", "504", "Bad Gateway"]):
+                if _is_gateway_error(e):
                     if attempt < max_retries - 1:
                         logger.warning(
                             f"Command execution failed with gateway error, " f"retrying ({attempt + 1}/{max_retries})"
@@ -673,7 +703,7 @@ print(json.dumps({{
                 raise
 
         execution_time = time.time() - start_time
-        output = result.result or ""
+        output = result.stdout
 
         # Parse output
         stdout = ""
@@ -692,7 +722,7 @@ print(json.dumps({{
             else:
                 stdout = output
                 if result.exit_code != 0:
-                    error = output
+                    error = result.output
         except (json.JSONDecodeError, IndexError) as e:
             stdout = output
             logger.warning(f"Failed to parse REPL result: {e}")
@@ -744,13 +774,13 @@ print(json.dumps({{
             self.poller_thread.join(timeout=2)
             self.poller_thread = None
 
-        # Delete broker session
-        if self.broker_session_id:
+        # Stop the broker process
+        if self.broker_process is not None:
             try:
-                self.sandbox.process.delete_session(self.broker_session_id)
+                self.broker_process.kill()
             except Exception as e:
-                logger.debug(f"Failed to delete broker session: {e}")
-            self.broker_session_id = None
+                logger.debug(f"Failed to stop broker process: {e}")
+            self.broker_process = None
 
     def __del__(self):
         self.cleanup()

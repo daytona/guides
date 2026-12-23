@@ -6,6 +6,9 @@ This guide demonstrates how to implement a recursive language model (RLM) agent 
 
 The system enables tree-structured problem decomposition: a root agent can delegate subtasks to child agents, which can spawn their own children, creating a hierarchy of specialized workers collaborating on complex software engineering tasks.
 
+> [!NOTE]
+> This example uses the Daytona v2 API (`daytona.v2`). The previous version, built on the v0 API, is available [here](https://github.com/daytona/guides/tree/f8e258c25bb30a223f9e431663bdb45c522804dd/python/recursive-language-models).
+
 ## Features
 
 - **Sandboxed code execution:** Each agent runs in an isolated Daytona sandbox with a fresh repository clone
@@ -18,12 +21,14 @@ The system enables tree-structured problem decomposition: a root agent can deleg
 
 ## Requirements
 
-- **Python:** Version 3.10 or higher
+- **Python:** Version 3.11 or higher
 
 ## Environment Variables
 
-- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
-- `LLM_API_KEY`: Required for your LLM provider via [LiteLLM](https://docs.litellm.ai/) (OpenRouter, OpenAI, Anthropic, etc.)
+- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.com/dashboard/keys)
+- `LLM_API_KEY`: Required for your LLM provider via [LiteLLM](https://docs.litellm.ai/) (OpenRouter, OpenAI, Anthropic, etc.). It must belong to the provider of `model.name` in `config.yaml`: an [OpenRouter API key](https://openrouter.ai/settings/keys) for the default model
+
+Both keys stay on the machine running `run.py`: every agent's LLM calls are made there, and `rlm_query()` calls inside a sandbox reach the host through a broker, so no key is passed into the sandboxes.
 
 ## Getting Started
 
@@ -32,7 +37,7 @@ The system enables tree-structured problem decomposition: a root agent can deleg
 1. Create and activate a virtual environment:
 
 ```bash
-python3.10 -m venv venv
+python3.11 -m venv venv
 source venv/bin/activate  # On Windows: venv\Scripts\activate
 ```
 
@@ -72,7 +77,7 @@ The script has several configurable parameters in `config.yaml`:
 ### Sandbox Settings
 
 - `max_sandboxes`: Maximum total sandboxes that can be created over the entire run (default: 50)
-- `global_timeout`: Total timeout in seconds for the entire run (default: 1800 = 30 minutes)
+- `global_timeout`: Total timeout in seconds for the entire run (default: 1800 = 30 minutes). Every sandbox is also deleted automatically `global_timeout` + 15 minutes after it was created, 24 hours at most (`lifecycle_policy`), even if the script is killed before its cleanup
 
 ### Model Settings
 
@@ -90,6 +95,7 @@ The script has several configurable parameters in `config.yaml`:
 - Increase `max_sandboxes` to allow more total child agents over the lifetime of the rollout
 - The sandbox budget tracks total sandboxes created over the lifetime of the rollout
 - Sub-agent sandboxes are deleted immediately after completion
+- Transient failures of a sandbox create (a dropped connection, a 5xx answer) are retried with the same idempotency key, so a retry never creates a second sandbox
 
 ### Parallel Execution
 
@@ -105,8 +111,8 @@ For sustained workloads, providers such as Morph offer [dedicated inference capa
 
 The system runs a recursive agent architecture where each agent operates in its own sandbox.
 
-1. **Initialization:** Load config and create root agent (depth=0) with a Daytona sandbox containing a fresh clone of the target repository
-2. **Iteration loop:** The agent runs an iteration loop: LLM call → extract Python code blocks → execute in REPL
+1. **Initialization:** Load config and create root agent (depth=0) with a Daytona sandbox containing a fresh clone of the target repository in `/workspace`. Sandboxes run a Python 3.12 image with `git`, `flask`, `requests`, and `dill`, defined in code with `ImageBuilder` (`rlm/sandbox.py`); the first run builds the image, and later sandboxes and runs reuse it while Daytona keeps it (an anonymous image that goes unused for a while is removed, and the next run builds it again)
+2. **Iteration loop:** The agent runs an iteration loop: LLM call → extract Python code blocks → execute in REPL. Each sandbox runs a small broker server (a background process on port 8080) that the host polls through the port's private [preview URL](https://www.daytona.com/docs/preview), authenticated with the preview token
 3. **Sub-agent spawning:** When code calls `rlm_query(task)`, a new sub-agent is created with its own sandbox
 4. **Recursive delegation:** Sub-agents can spawn their own sub-agents (unlimited depth)
 5. **Result propagation:** Results flow back up the tree as sub-agents complete
