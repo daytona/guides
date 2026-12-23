@@ -1,0 +1,28 @@
+typescript/goose/goose-cli/.env.example
+  s_5b10edac0778d1::t_5c44555ba8b19b 4-7
+typescript/goose/goose-cli/src/index.ts
+  s_5b10edac0778d1::t_8d6cfaadd02efb 74-75
+  s_5b10edac0778d1::t_431c1b3036def2 53
+  s_5b10edac0778d1::t_d783b353bfe503 10
+  s_5b10edac0778d1::t_0a16a99ef5af9e 23-29
+typescript/goose/goose-cli/README.md
+  s_5b10edac0778d1::t_8432c3a3ebf756 5-6,19,21,23-24,26,28,30-32,34,36,38,40,50,54,67,77
+typescript/goose/goose-cli/src/secret.ts
+  s_5b10edac0778d1::t_8bf32c20d7891c 1-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d8021f0a7219773c4946b54b77fbe719e8f6f35e",
+  "prompts": {},
+  "sessions": {
+    "s_5b10edac0778d1": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5c61e759ffe7lsrz3yPLwM6dv",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
