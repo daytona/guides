@@ -7,6 +7,7 @@ import { Daytona } from '@daytona/sdk'
 import { Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
 import * as readline from 'readline'
+import { ensureSecret, SECRET_NAME } from './secret.js'
 import { GeminiSession } from './session.js'
 
 dotenv.config()
@@ -19,14 +20,15 @@ async function main() {
     process.exit(1)
   }
 
-  const geminiApiKey = process.env.SANDBOX_GEMINI_API_KEY
-  if (!geminiApiKey) {
-    console.error('Error: SANDBOX_GEMINI_API_KEY environment variable is not set')
-    console.error('Get a free Gemini API key from https://aistudio.google.com/apikey')
+  const daytona = new Daytona({ apiKey })
+
+  // Store the Gemini key as a Daytona Secret; the sandbox only ever gets a placeholder for it
+  try {
+    await ensureSecret(daytona, process.env.GEMINI_API_KEY)
+  } catch (error) {
+    console.error(`Error: ${error instanceof Error ? error.message : error}`)
     process.exit(1)
   }
-
-  const daytona = new Daytona({ apiKey })
 
   let sandbox: Sandbox | undefined
   let session: GeminiSession | undefined
@@ -47,10 +49,8 @@ async function main() {
   }
 
   try {
-    // Inject the Gemini API key at create time so the CLI runs headless with no
-    // browser OAuth. The host-side SANDBOX_GEMINI_API_KEY maps to the bare
-    // GEMINI_API_KEY the CLI expects inside the sandbox.
-    // GEMINI_CLI_TRUST_WORKSPACE bypasses the CLI's workspace-trust prompt,
+    // Attach the Gemini Secret at create time so the CLI runs headless with no
+    // browser OAuth. GEMINI_CLI_TRUST_WORKSPACE bypasses the CLI's workspace-trust prompt,
     // which otherwise blocks headless runs in a fresh sandbox directory.
     // The default sandbox image has no Node.js, so the sandbox boots from the
     // official Node.js image. Pulling the same reference again returns the
@@ -58,10 +58,9 @@ async function main() {
     console.log('Creating sandbox...')
     const image = await daytona.v2.images.pull('node:22-bookworm')
     sandbox = await daytona.v2.create(image.id, {
-      env: {
-        GEMINI_API_KEY: geminiApiKey,
-        GEMINI_CLI_TRUST_WORKSPACE: 'true',
-      },
+      env: { GEMINI_CLI_TRUST_WORKSPACE: 'true' },
+      // GEMINI_API_KEY holds a placeholder; Daytona's proxy swaps in the real key on HTTPS requests to generativelanguage.googleapis.com
+      secrets: [{ name: SECRET_NAME, env: 'GEMINI_API_KEY' }],
       // Delete the sandbox one hour after creation, even if this script never
       // cleans up. Raise timeoutSeconds for longer sessions.
       lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete' },
