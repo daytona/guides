@@ -1,0 +1,19 @@
+typescript/gemini/gemini-cli/README.md
+  s_d06e67c114d614::t_f8f0e1f37cccf5 37,39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a625f4da385c31883e9d7931a713b04026ae4ca7",
+  "prompts": {},
+  "sessions": {
+    "s_d06e67c114d614": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5c61f1e7ffe1LUdrPi9UqNFmP",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
