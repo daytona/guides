@@ -2,75 +2,45 @@
 
 A coding agent powered by the [Amp Code CLI](https://ampcode.com/) running inside secure [Daytona sandboxes](https://www.daytona.io/).
 
+> Note: Your Amp API key never enters the sandbox. It is stored as a [Daytona Secret](#amp-api-key-as-a-daytona-secret), and the sandbox only gets a placeholder that Daytona replaces with the real key on requests to Amp.
+
 ## Prerequisites
 
 - Node.js 22.15 or newer
-- A Daytona API key from [Daytona Dashboard](https://app.daytona.com/dashboard/keys)
-- An Amp API key from [Amp Settings](https://ampcode.com/settings)
 - **Amp paid credits** - Execute mode requires paid credits. [Add credits here](https://ampcode.com/pay)
+
+## Environment Variables
+
+To run this example, you need to set the following environment variables:
+
+- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.com/dashboard/keys). It needs the `write:sandboxes`, `delete:sandboxes` and `read:secrets` permissions, plus `write:secrets` if the example should create the Secret for you
+- `AMP_API_KEY`: Your Amp API key, needed by the Amp CLI. Use an access token from [Amp Security Settings](https://ampcode.com/settings/security#access-token), not a short-lived login session token. It is read only when the `amp-api-key` Daytona Secret does not exist yet, to create it; once the Secret exists, the value in `.env` is not sent anywhere (Daytona's proxy uses the stored Secret) and you can remove it. Leave it empty if you created the Secret in the Daytona Dashboard
+
+Copy `.env.example` to `.env` and fill in these variables.
+
+## Amp API key as a Daytona Secret
+
+The Amp CLI reads `AMP_API_KEY` inside the sandbox, but any code running there, including the agent itself, could read a real key passed as a plain environment variable. Instead, the example stores the key as a [Daytona Secret](https://www.daytona.com/docs/secrets) and attaches it to the sandbox by name:
+
+1. Before creating the sandbox, `src/secret.ts` looks up the project Secret `amp-api-key`. Only if it does not exist yet, it creates it from `AMP_API_KEY`, allowed only for `ampcode.com`. An existing Secret is never overwritten.
+2. The sandbox gets the Secret as `AMP_API_KEY`, which holds an opaque placeholder (`dtns_...`), not the key.
+3. The Amp CLI sends the placeholder in the `Authorization` header of its HTTPS requests to `ampcode.com`, and Daytona's outbound proxy swaps in the real key. A request to any other host never receives the real key. The allowed domain does not limit Amp API operations or charges. See [substitution scope](https://www.daytona.com/docs/secrets#substitution-scope).
+
+The example attaches an existing `amp-api-key` Secret only if its allowed domains are exactly `ampcode.com`, and stops otherwise, so the key can never reach a host that code in the sandbox controls.
+
+To create the Secret yourself instead, for example with a `DAYTONA_API_KEY` that lacks `write:secrets`, open [Daytona Secrets](https://app.daytona.com/dashboard/secrets), create `amp-api-key` in the project where the example creates its sandbox, with your Amp key as its value and `ampcode.com` as its only allowed domain, and leave `AMP_API_KEY` empty. A `DAYTONA_API_KEY` without `read:secrets` gets a `403` when the example looks up the Secret, before any sandbox is created (attaching the Secret needs that permission too); key permissions cannot change after creation, so create a new key in the [Daytona Dashboard](https://app.daytona.com/dashboard/keys).
+
+To rotate the key, update the Secret's value in the dashboard. Changing `AMP_API_KEY` in `.env` does not update an existing Secret. With a key that has `delete:secrets` and `write:secrets`, you can also [delete the Secret](https://www.daytona.com/docs/secrets#delete-a-secret) after the example's sandbox is gone and run the example again with the new `AMP_API_KEY`; without them, recreate the Secret in the dashboard instead.
+
+In a production app, create the Secret once (dashboard, `daytona secret set`, or an admin script) and let the service only attach it by name, so it never holds the raw key or `write:secrets`. Secret names are not an access boundary: a key with `write:sandboxes` and `read:secrets` can attach any Secret in the project. This example creates it inline to keep the quickstart to one command.
 
 ## Setup
 
-1. Install dependencies:
+Install dependencies:
 
-   ```bash
-   npm install
-   ```
-
-2. Copy `.env.example` to `.env` and add your API keys:
-
-   ```bash
-   DAYTONA_API_KEY=your_daytona_key
-   SANDBOX_AMP_API_KEY=your_amp_key
-   ```
-
-   We recommend keeping the Amp key in a [Daytona Secret](#recommended-inject-the-key-as-a-daytona-secret) instead; without it, the example passes the key into the sandbox environment, where it is accessible to any code executed within it.
-
-## Recommended: inject the key as a Daytona Secret
-
-By default, the example passes the Amp key into the sandbox as a plain environment variable, so anything running inside the sandbox - including the agent itself - can read the raw key with `env`. [Daytona Secrets](https://www.daytona.com/docs/secrets) keep the raw value out of the sandbox entirely: the environment variable holds only an opaque placeholder (`dtns_...`), and Daytona's outbound proxy substitutes the real value into HTTPS requests at egress - and only for requests to the hosts the Secret allows. An agent that dumps the environment or exfiltrates it never sees a usable key.
-
-The Secret-based flow uses `daytona.v2.secrets` and needs a one-time Secret setup:
-
-1. Create the Secret `amp-api-key` once for your project - in the [Daytona Dashboard](https://app.daytona.com/dashboard/secrets) (allowed domain `ampcode.com`) or with a one-off script (save as `create-secret.ts` next to this guide's `.env` and run `npx tsx create-secret.ts`):
-
-   ```typescript
-   import { Daytona } from '@daytona/sdk'
-   import * as dotenv from 'dotenv'
-
-   dotenv.config()
-
-   async function main() {
-     const value = process.env.SANDBOX_AMP_API_KEY
-     if (!value) throw new Error('SANDBOX_AMP_API_KEY is not set')
-
-     const daytona = new Daytona()
-     // Attached as AMP_API_KEY by the src/index.ts change below
-     await daytona.v2.secrets.set('amp-api-key', value, {
-       allowedDomains: ['ampcode.com'], // the only host the real key may be sent to
-     })
-   }
-
-   main()
-   ```
-
-   Secrets are project-scoped. Creating a Secret needs a Daytona API key with the `write:secrets` permission; running the example needs `write:sandboxes` and `read:secrets` to attach it. Keys created before Secrets were available lack these permissions and get a `403` - create a new key in the [Daytona Dashboard](https://app.daytona.com/dashboard/keys).
-
-2. In `src/index.ts`, swap the `AMP_API_KEY` env var for the Secret, attached under the environment variable name the Amp CLI reads:
-
-   ```diff
-    sandbox = await daytona.v2.create(image.id, {
-   -  env: { AMP_API_KEY: process.env.SANDBOX_AMP_API_KEY },
-   +  secrets: [{ name: 'amp-api-key', env: 'AMP_API_KEY' }],
-      lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete' },
-    })
-   ```
-
-   The example no longer needs the Amp key locally: also delete the `SANDBOX_AMP_API_KEY` check in `src/index.ts` and remove the key from `.env`.
-
-Inside the sandbox, `env` now shows `AMP_API_KEY=dtns_...`, yet the Amp CLI still authenticates: it sends the key as an HTTPS request header to `ampcode.com`, where the proxy swaps in the real value. Substitution happens only in HTTPS requests toward allowed hosts - requests to any other host carry the harmless placeholder. See the [Secrets documentation](https://www.daytona.com/docs/secrets#substitution-scope) for the full substitution scope.
-
-To skip the Secret, run the example unchanged with `SANDBOX_AMP_API_KEY` in `.env`: the key is then passed into the sandbox as a plain environment variable.
+```bash
+npm install
+```
 
 ## Usage
 
@@ -84,15 +54,17 @@ The agent gets a Daytona-aware system prompt: sandbox context, the preview URL p
 
 The agent will:
 
-1. Create a Daytona sandbox with the Daytona v2 API (`daytona.v2`) from the official `node:22-bookworm` image, because the Amp CLI is installed with npm and the default Daytona v2 image has no Node.js. The sandbox is deleted automatically after one hour (`lifecyclePolicy`); raise `timeoutSeconds` in `src/index.ts` for longer sessions
-2. Install the Amp CLI in the sandbox
-3. Start an interactive prompt loop using CLI-per-turn mode with thread continuity
-4. If `/root/start.sh` exists after a turn, move it aside (so the server starts once) and run it as a background process with `sandbox.process.start()`, then expose the port the server listens on as a private preview URL. The link Amp shares opens in your browser after you sign in to Daytona. To share a preview with someone without a Daytona account, expose the port publicly with `sandbox.ports.expose(port, { public: true })` or create a [signed preview URL](https://www.daytona.com/docs/preview#create-signed-preview-urls) with `sandbox.ports.signedPreviewLink(port, { expiresInSeconds: 3600 })` (signed URLs expire after 60 seconds by default)
+1. Create the `amp-api-key` Daytona Secret, or check an existing one (see [Amp API key as a Daytona Secret](#amp-api-key-as-a-daytona-secret))
+2. Create a Daytona sandbox with the Daytona v2 API (`daytona.v2`) from the official `node:22-bookworm` image, because the Amp CLI is installed with npm and the default Daytona v2 image has no Node.js, with the Secret attached as `AMP_API_KEY`. The sandbox is deleted automatically after one hour (`lifecyclePolicy`); raise `timeoutSeconds` in `src/index.ts` for longer sessions
+3. Install the Amp CLI in the sandbox
+4. Start an interactive prompt loop using CLI-per-turn mode with thread continuity
+5. If `/root/start.sh` exists after a turn, move it aside (so the server starts once) and run it as a background process with `sandbox.process.start()`, then expose the port the server listens on as a private preview URL. The link Amp shares opens in your browser after you sign in to Daytona. To share a preview with someone without a Daytona account, expose the port publicly with `sandbox.ports.expose(port, { public: true })` or create a [signed preview URL](https://www.daytona.com/docs/preview#create-signed-preview-urls) with `sandbox.ports.signedPreviewLink(port, { expiresInSeconds: 3600 })` (signed URLs expire after 60 seconds by default)
 
 Example session:
 
 ```
 $ npm run start
+Created Daytona Secret 'amp-api-key' for ampcode.com
 Creating sandbox...
 Installing Amp CLI...
 Starting Amp Code...
