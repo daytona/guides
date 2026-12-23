@@ -1,0 +1,19 @@
+typescript/flue/README.md
+  s_9bcdd70e7a1221::t_09743743c4ec4e 80,82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "08b094eb1728082d23a022fa03e31e88fd30dbc3",
+  "prompts": {},
+  "sessions": {
+    "s_9bcdd70e7a1221": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5c618611ffe2Jb5a7cvd5H2Q3",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
