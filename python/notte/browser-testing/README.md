@@ -9,8 +9,7 @@ The browser runs on Notte, not inside the sandbox, so the sandbox never installs
 ## Features
 
 - **No browser in the sandbox:** Chromium runs as a managed Notte session; the sandbox only serves the app
-- **Signed preview URL:** `create_signed_preview_url` embeds the token in the URL, so the remote browser needs no auth header
-- **Skips the preview warning page:** Notte sessions send `X-Daytona-Skip-Preview-Warning: true` on every request
+- **Signed preview URL:** `sandbox.ports.signed_preview_link` embeds the token in the URL, so the remote browser needs no auth header or Daytona sign-in
 - **Playwright over CDP:** `session.page` is a Playwright page connected to the Notte browser; the script reads the to-do list and saves a screenshot
 - **Notte CLI:** the same commands a coding agent would run add a to-do and scrape the page to confirm it
 - **Works on every tier:** the sandbox makes no outbound calls, so the default network policy is enough
@@ -22,8 +21,7 @@ The browser runs on Notte, not inside the sandbox, so the sandbox never installs
 
 ## Environment Variables
 
-- `DAYTONA_API_KEY`: Required for Daytona sandbox access. Get it from [Daytona Dashboard](https://app.daytona.io/dashboard/keys)
-- `DAYTONA_API_URL`: Ignored by the SDK 2.x setup; use the SDK 0.x package and corresponding code if you need a custom API endpoint.
+- `DAYTONA_API_KEY`: Required for Daytona sandbox access. Get it from [Daytona Dashboard](https://app.daytona.com/dashboard/keys)
 - `NOTTE_API_KEY`: Required for Notte browser sessions. Get it from [Notte Console](https://console.notte.cc)
 
 ## Getting Started
@@ -61,18 +59,22 @@ Open the printed viewer URL to watch the browser while the script runs.
 
 ## How It Works
 
-1. **Sandbox:** `Daytona().v0.create()` starts a sandbox from the `daytona-small` snapshot, uploads `index.html` and runs `python3 -m http.server 3000` in a background session.
-2. **Preview URL:** `sandbox.create_signed_preview_url(3000, expires_in_seconds=3600)` returns a URL that anyone can open for an hour, with the token embedded.
+1. **Sandbox:** `Daytona().v2.create()` starts a sandbox from the default image, which has Python and `curl`. A lifecycle policy deletes it after an hour, even if the script is killed. The script writes `index.html` to `app` in the sandbox user's home directory (`/root/app`) and starts `python3 -m http.server 3000` as a background process with `sandbox.process.start()`.
+2. **Preview URL:** `sandbox.ports.signed_preview_link(3000, expires_in_seconds=3600)` returns a URL that anyone can open for an hour, with the token embedded. Preview URLs are private by default: the standard URL from `sandbox.ports.preview_link(3000)` needs its token in the `X-Daytona-Preview-Token` header or a Daytona sign-in, which a remote browser doesn't have.
 3. **Playwright:** a Notte session opens the URL through `session.page`, reads the two starting to-dos and takes a screenshot to `screenshots/app.png`.
 4. **Notte CLI:** `notte sessions start`, `notte page goto`, `notte page fill`, `notte page click` and `notte page scrape` add a to-do and confirm the page now shows 3 to-dos.
 5. **Cleanup:** both browser sessions stop and the sandbox is deleted.
 
 ## Using Your Own App
 
-Replace `APP_HTML` and `start_app()` with whatever runs in your sandbox. Any server listening on a sandbox port is reachable through a preview URL, so the browser code does not change.
+Replace `APP_HTML` and `start_app()` with whatever runs in your sandbox. Any server listening on `0.0.0.0` on a sandbox port is reachable through a preview URL, so the browser code does not change.
+
+## Earlier Versions
+
+This example runs on the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) with `daytona` 2.18.0. To keep using the Daytona v0 API, use the [previous version of this example](https://github.com/daytona/guides/tree/f8e258c/python/notte/browser-testing).
 
 ## Learn More
 
-- [Daytona preview URLs](https://www.daytona.io/docs/en/preview)
+- [Daytona preview URLs](https://www.daytona.com/docs/preview)
 - [Connect Playwright to a Notte session](https://docs.notte.cc/features/sessions/playwright)
 - [Notte CLI](https://github.com/nottelabs/notte-cli)

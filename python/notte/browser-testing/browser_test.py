@@ -12,19 +12,15 @@ import subprocess
 from pathlib import Path
 
 from daytona import Daytona
-from daytona.v0 import CreateSandboxFromSnapshotParams, SessionExecuteRequest
+from daytona.v2 import Sandbox
 from dotenv import load_dotenv
 from notte_sdk import NotteClient
 
 load_dotenv()
 
 PORT = 3000
-APP_DIR = "/home/daytona/app"
 OUTPUT_DIR = Path(__file__).parent / "screenshots"
 NEW_TODO = "Ship the Daytona guide"
-
-# Preview URLs show a warning page to browsers on first load; this header skips it.
-PREVIEW_HEADERS = {"X-Daytona-Skip-Preview-Warning": "true"}
 
 # A small to-do app, standing in for whatever your agent builds in the sandbox.
 APP_HTML = """<!doctype html>
@@ -59,31 +55,28 @@ APP_HTML = """<!doctype html>
 """
 
 
-def start_app(sandbox) -> str:
+def start_app(sandbox: Sandbox) -> str:
     """Serve the app from the sandbox and return a signed preview URL for it."""
-    sandbox.fs.upload_file(APP_HTML.encode(), f"{APP_DIR}/index.html")
-    sandbox.process.create_session("app")
-    sandbox.process.execute_session_command(
-        "app",
-        SessionExecuteRequest(
-            command=f"cd {APP_DIR} && python3 -m http.server {PORT} --bind 0.0.0.0",
-            run_async=True,
-        ),
-    )
+    # The app lives in the sandbox user's home directory (/root on the default image).
+    app_dir = sandbox.exec('printf %s "$HOME"').stdout + "/app"
+    sandbox.fs.mkdir(app_dir)
+    sandbox.fs.write_text(f"{app_dir}/index.html", APP_HTML)
+    # A background process keeps serving after this call returns.
+    sandbox.process.start(f"python3 -m http.server {PORT} --bind 0.0.0.0", cwd=app_dir)
     # Wait until the server accepts connections before handing the URL to the browser.
-    ready = sandbox.process.exec(
+    ready = sandbox.exec(
         f"for i in $(seq 1 50); do curl -sf http://localhost:{PORT} > /dev/null && exit 0; "
         "sleep 0.2; done; exit 1"
     )
     if ready.exit_code != 0:
         raise RuntimeError("the app did not start")
     # A signed URL carries its token, so the browser needs no auth header.
-    return sandbox.create_signed_preview_url(PORT, expires_in_seconds=3600).url
+    return sandbox.ports.signed_preview_link(PORT, expires_in_seconds=3600).url
 
 
 def check_with_playwright(notte: NotteClient, url: str) -> None:
     """Read the app with Playwright over CDP and screenshot it."""
-    with notte.Session(extra_http_headers=PREVIEW_HEADERS) as session:
+    with notte.Session() as session:
         print(f"Watch the browser live: {session.response.viewer_url}")
         # session.page is a Playwright page connected to the Notte browser over CDP.
         page = session.page
@@ -105,14 +98,7 @@ def notte_cli(*args: str) -> str:
 
 def check_with_notte_cli(url: str) -> None:
     """Add a to-do and scrape the page with Notte CLI commands."""
-    started = notte_cli(
-        "sessions",
-        "start",
-        "--extra-http-headers",
-        json.dumps(PREVIEW_HEADERS),
-        "-o",
-        "json",
-    )
+    started = notte_cli("sessions", "start", "-o", "json")
     # From here on the session exists, so always stop it (the CLI tracks it as current).
     try:
         print(f"Notte CLI started session {json.loads(started)['session_id']}")
@@ -142,7 +128,11 @@ def check_with_notte_cli(url: str) -> None:
 def main() -> None:
     notte = NotteClient()
     daytona = Daytona()
-    sandbox = daytona.v0.create(CreateSandboxFromSnapshotParams(snapshot="daytona-small"))
+    # The default image has Python and curl. The lifecycle policy deletes the
+    # sandbox after an hour, even if this script is killed.
+    sandbox = daytona.v2.create(
+        lifecycle_policy={"timeout_seconds": 60 * 60, "on_timeout": "delete"},
+    )
     print(f"Created sandbox {sandbox.id}")
 
     try:
@@ -151,7 +141,7 @@ def main() -> None:
         check_with_playwright(notte, url)
         check_with_notte_cli(url)
     finally:
-        daytona.v0.delete(sandbox)
+        sandbox.delete()
         print("Sandbox deleted")
 
 
