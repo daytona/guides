@@ -47,6 +47,7 @@ Then follow the guide's own README to install dependencies and run it.
 | [OpenEnv (FinQA)](python/reinforcement-learning/openenv) | Evaluate and train models on FinQA with OpenEnv and Daytona sandboxes. |
 | [TRL RL Rollouts](python/reinforcement-learning/trl) | Run TRL RL rollouts, executing generated code in parallel sandboxes. |
 | [veRL ReTool Benchmark](python/reinforcement-learning/verl-retool) | Benchmark script for veRL's ReTool sandbox execution backend. |
+| [TinyFish Web Agent](python/tinyfish/web-agent) | Run TinyFish Search, Fetch, and Web Agent inside a Daytona v2 sandbox with host-scoped Daytona Secrets. |
 
 ## TypeScript guides
 
