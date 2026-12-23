@@ -4,8 +4,12 @@
  * Vite's file watcher gives us hot reload when follow-up edits rewrite it.
  */
 
-export const APP_DIR = '/home/daytona/app'
+// The sandbox runs as root, so the app lives in root's home directory
+export const APP_DIR = '/root/app'
 export const DEV_PORT = 3000
+
+// How long a sandbox (and its preview URL) lives at most
+export const SANDBOX_LIFETIME_SECONDS = 2 * 60 * 60
 
 export const SCAFFOLD_FILES: Record<string, string> = {
   'package.json': JSON.stringify(
