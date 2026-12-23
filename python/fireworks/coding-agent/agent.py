@@ -16,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-# The `openai` package is preinstalled in the default Daytona Python sandbox.
+# main.py installs the `openai` package in the sandbox before it runs this agent.
 from openai import OpenAI
 
 FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1"

@@ -15,65 +15,42 @@ import sys
 
 from dotenv import load_dotenv
 
-from daytona import (
-    Daytona,
-)
-from daytona.v0 import (
-    CreateSandboxFromSnapshotParams,
-    CreateSecretParams,
-    DaytonaError,
-    DaytonaForbiddenError,
-    UpdateSecretParams,
-)
-from daytona_api_client.exceptions import ForbiddenException
+from daytona import Daytona
+from daytona.v2 import DaytonaError, ForbiddenError
 
 SECRET_NAME = "fireworks-api-key"
 FIREWORKS_HOSTS = ["api.fireworks.ai"]
 DEFAULT_MODEL = "accounts/fireworks/models/kimi-k3"
 AGENT_TIMEOUT_SECONDS = 600
+# The sandbox deletes itself after this, even if this script is killed
+SANDBOX_TIMEOUT_SECONDS = 30 * 60
 
 
 def upsert_fireworks_secret(daytona: Daytona, value: str) -> None:
-    """Create the host-scoped secret, or rotate its value if it already exists.
+    """Create the host-scoped secret, or update its value if it already exists.
 
-    Managing secrets requires the `manage:secrets` permission on your API key.
-    Mounting an existing secret into a sandbox only requires `write:sandboxes`,
-    so if your key can't manage secrets we continue and assume the secret was
-    created in the dashboard.
+    Setting a secret requires the `write:secrets` permission on your API key.
+    Attaching an existing secret to a sandbox only requires `write:sandboxes`
+    and `read:secrets`, so if your key can't write secrets we continue and
+    assume the secret was created in the dashboard.
     """
     try:
-        # Server-side name filter: exact lookup no matter how many secrets
-        # (and pages) the organization has.
-        page = daytona.v0.secret.list(name=SECRET_NAME)
-        secrets = list(page.items)
-        while page.next_cursor is not None:
-            page = daytona.v0.secret.list(name=SECRET_NAME, cursor=page.next_cursor)
-            secrets.extend(page.items)
-        existing = next((secret for secret in secrets if secret.name == SECRET_NAME), None)
-        if existing is None:
-            daytona.v0.secret.create(
-                CreateSecretParams(
-                    name=SECRET_NAME,
-                    value=value,
-                    description="Fireworks AI API key (BYOK), substituted only for api.fireworks.ai",
-                    hosts=FIREWORKS_HOSTS,
-                )
-            )
-            print(f"✓ Created secret '{SECRET_NAME}' allowed for {FIREWORKS_HOSTS}")
-        else:
-            daytona.v0.secret.update(
-                existing.id, UpdateSecretParams(value=value, hosts=FIREWORKS_HOSTS)
-            )
-            print(f"✓ Rotated secret '{SECRET_NAME}' (placeholder stays the same)")
-    except (DaytonaForbiddenError, ForbiddenException):
+        daytona.v2.secrets.set(
+            SECRET_NAME,
+            value,
+            allowed_domains=FIREWORKS_HOSTS,
+            description="Fireworks AI API key (BYOK), substituted only for api.fireworks.ai",
+        )
+        print(f"✓ Set secret '{SECRET_NAME}' allowed for {FIREWORKS_HOSTS}")
+    except ForbiddenError:
         print(
-            f"! Your API key lacks the 'manage:secrets' permission; skipping secret setup.\n"
+            f"! Your API key lacks the 'write:secrets' permission; skipping secret setup.\n"
             f"  Either grant it to the key, or create a secret named '{SECRET_NAME}'\n"
-            f"  with host allowlist {FIREWORKS_HOSTS} in the dashboard:\n"
-            f"  https://app.daytona.io/dashboard/secrets\n"
-            f"  IMPORTANT: this script cannot verify that secret's allowlist. Make sure\n"
-            f"  it is exactly {FIREWORKS_HOSTS} - an unrestricted secret can be sent\n"
-            f"  to any host by code running in the sandbox.\n"
+            f"  with allowed domains {FIREWORKS_HOSTS} in the dashboard:\n"
+            f"  https://app.daytona.com/dashboard/secrets\n"
+            f"  IMPORTANT: this script cannot verify that secret's allowed domains. Make\n"
+            f"  sure they are exactly {FIREWORKS_HOSTS} - a secret allowed for more\n"
+            f"  hosts can be sent to them by code running in the sandbox.\n"
             f"  Continuing, assuming the secret exists and is correctly scoped..."
         )
 
@@ -91,28 +68,26 @@ def main() -> None:
 
     sandbox = None
     try:
-        # Mount the secret: the sandbox env var is set to the placeholder,
+        # Attach the secret: the sandbox env var is set to the placeholder,
         # never to the real key.
-        sandbox = daytona.v0.create(
-            CreateSandboxFromSnapshotParams(
-                language="python",
-                secrets={"FIREWORKS_API_KEY": SECRET_NAME},
-            )
+        sandbox = daytona.v2.create(
+            secrets=[{"name": SECRET_NAME, "env": "FIREWORKS_API_KEY"}],
+            lifecycle_policy={"timeout_seconds": SANDBOX_TIMEOUT_SECONDS, "on_timeout": "delete"},
         )
         print(f"✓ Sandbox {sandbox.id} created")
 
         # What the sandbox actually sees: an opaque placeholder.
-        placeholder = sandbox.process.exec("printenv FIREWORKS_API_KEY")
-        print(f"✓ Value inside the sandbox: {placeholder.result.strip()} (opaque placeholder)")
+        placeholder = sandbox.exec("printenv FIREWORKS_API_KEY")
+        print(f"✓ Value inside the sandbox: {placeholder.stdout.strip()} (opaque placeholder)")
 
         # BYOK sanity check. A 200 proves the proxy substituted the real key,
         # because Fireworks rejects the placeholder with a 401.
-        check = sandbox.process.exec(
+        check = sandbox.exec(
             'curl -s -o /dev/null -w "%{http_code}" '
             '-H "Authorization: Bearer $FIREWORKS_API_KEY" '
             "https://api.fireworks.ai/inference/v1/models"
         )
-        status = check.result.strip()
+        status = check.stdout.strip()
         if status != "200":
             raise RuntimeError(
                 f"Fireworks auth check from the sandbox failed (HTTP {status}). "
@@ -121,23 +96,33 @@ def main() -> None:
             )
         print(f"✓ Fireworks auth check from sandbox: HTTP {status}")
 
-        # Upload the task and the agent, then run the agent inside the sandbox.
-        sandbox.fs.upload_file("tests.py", "tests.py")
-        sandbox.fs.upload_file("agent.py", "agent.py")
+        # The default image has Python 3.12 and pip; the agent also needs the OpenAI client.
+        install = sandbox.exec('pip install --quiet "openai>=3,<4"', execution_timeout=300)
+        if install.exit_code != 0:
+            raise RuntimeError(f"Installing the OpenAI client failed: {install.output}")
+
+        # Upload the task and the agent into a work directory in the sandbox
+        # user's home, then run the agent there.
+        home = sandbox.exec('printf %s "$HOME"').stdout
+        work_dir = f"{home}/task"
+        sandbox.fs.mkdir(work_dir)
+        sandbox.fs.upload_file("tests.py", f"{work_dir}/tests.py")
+        sandbox.fs.upload_file("agent.py", f"{work_dir}/agent.py")
 
         model = os.environ.get("FIREWORKS_MODEL", DEFAULT_MODEL)
         print(f"▶ Running agent with {model} ...")
-        run = sandbox.process.exec(
+        run = sandbox.exec(
             "python agent.py",
+            cwd=work_dir,
             env={"FIREWORKS_MODEL": model},
-            timeout=AGENT_TIMEOUT_SECONDS,
+            execution_timeout=AGENT_TIMEOUT_SECONDS,
         )
-        print(run.result)
+        print(run.output)
 
         # Pull the trajectory: one JSONL row in the OpenAI messages format,
         # directly usable as a Fireworks supervised fine-tuning dataset.
         try:
-            sandbox.fs.download_file("trajectory.jsonl", "trajectory.jsonl")
+            sandbox.fs.download_file(f"{work_dir}/trajectory.jsonl", "trajectory.jsonl")
             print("✓ Saved trajectory.jsonl")
             if run.exit_code == 0:
                 print("  Verified run. Fireworks datasets need at least 3 examples, so")
@@ -154,7 +139,7 @@ def main() -> None:
     finally:
         if sandbox is not None:
             try:
-                daytona.v0.delete(sandbox)
+                sandbox.delete()
                 print("✓ Sandbox deleted")
             except DaytonaError as error:
                 print(f"! Could not delete sandbox {sandbox.id}: {error}")
