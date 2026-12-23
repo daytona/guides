@@ -20,16 +20,16 @@ This example runs an [OpenAI Codex](https://chatgpt.com/features/codex) agent in
 
 To run this example, you need to set the following environment variables:
 
-- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.com/dashboard/keys). It needs the `write:sandboxes` and `read:secrets` permissions, plus `write:secrets` if the example should create the Secret for you
-- `OPENAI_API_KEY`: Your OpenAI API key, needed by Codex. Get it from [OpenAI Developer Platform](https://platform.openai.com/api-keys). It is used only to create the `openai-api-key` Daytona Secret on the first run; leave it empty if you created that Secret in the Daytona Dashboard
+- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.com/dashboard/keys). It needs the `write:sandboxes`, `delete:sandboxes` and `read:secrets` permissions, plus `write:secrets` if the example should create the Secret for you
+- `OPENAI_API_KEY`: Your OpenAI API key, needed by Codex. Get it from [OpenAI Developer Platform](https://platform.openai.com/api-keys). It is read only when the `openai-api-key` Daytona Secret does not exist yet, to create it; once the Secret exists, the key is not sent anywhere and you can remove it from `.env`. Leave it empty if you created the Secret in the Daytona Dashboard
 
 Copy `.env.example` to `.env` and fill in these variables.
 
 ## OpenAI API key as a Daytona Secret
 
-Codex needs an OpenAI key inside the sandbox, but any code running there, including the agent itself, could read a key passed as a plain environment variable. Instead, the example stores the key as a [Daytona Secret](https://www.daytona.com/docs/secrets) and attaches it to the sandbox by name:
+Codex reads `OPENAI_API_KEY` inside the sandbox, but any code running there, including the agent itself, could read a real key passed as a plain environment variable. Instead, the example stores the key as a [Daytona Secret](https://www.daytona.com/docs/secrets) and attaches it to the sandbox by name:
 
-1. Before creating the sandbox, `src/secret.ts` creates the project Secret `openai-api-key` from `OPENAI_API_KEY`, allowed only for `api.openai.com`. An existing Secret with that name is never overwritten.
+1. Before creating the sandbox, `src/secret.ts` looks up the project Secret `openai-api-key`. Only if it does not exist yet, it creates it from `OPENAI_API_KEY`, allowed only for `api.openai.com`. An existing Secret is never overwritten.
 2. The sandbox gets the Secret as `OPENAI_API_KEY`, which holds an opaque placeholder (`dtns_...`), not the key.
 3. Codex sends the placeholder in the `Authorization` header of its HTTPS requests to `api.openai.com`, and Daytona's outbound proxy swaps in the real key. A request to any other host never receives the real key. See [substitution scope](https://www.daytona.com/docs/secrets#substitution-scope).
 
@@ -37,7 +37,7 @@ The example attaches an existing `openai-api-key` Secret only if its allowed dom
 
 To create the Secret yourself instead, for example with a `DAYTONA_API_KEY` that lacks `write:secrets`, open [Daytona Secrets](https://app.daytona.com/dashboard/secrets), create `openai-api-key` with your OpenAI key as its value and `api.openai.com` as its only allowed domain, and leave `OPENAI_API_KEY` empty. A `DAYTONA_API_KEY` without `read:secrets` gets a `403` when attaching the Secret; key permissions cannot change after creation, so create a new key in the [Daytona Dashboard](https://app.daytona.com/dashboard/keys).
 
-To rotate the key, update the Secret's value in the dashboard. Changing `OPENAI_API_KEY` in `.env` does not update an existing Secret. You can also delete the Secret and run the example again; Daytona refuses the deletion while a sandbox still uses the Secret, so delete it after the example's sandbox is gone, and retry after a minute if it was just deleted.
+To rotate the key, update the Secret's value in the dashboard. Changing `OPENAI_API_KEY` in `.env` does not update an existing Secret. You can also [delete the Secret](https://www.daytona.com/docs/secrets#delete-a-secret) after the example's sandbox is gone and run the example again.
 
 In a production app, create the Secret once (dashboard, `daytona secret set`, or an admin script) and let the service only attach it by name, so it never holds the raw key or `write:secrets`. This example creates it inline to keep the quickstart to one command.
 

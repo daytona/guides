@@ -13,12 +13,20 @@ export const ALLOWED_DOMAINS = ['api.openai.com']
 /**
  * Makes sure the project has the OpenAI Secret before a sandbox attaches it.
  *
- * With `value`, a missing Secret is created from it (needs `write:secrets`); an existing one is
- * never overwritten. An existing Secret is attached only if its allowed domains are exactly
- * ALLOWED_DOMAINS, so the real key can never be sent to a host the sandbox controls.
+ * An existing Secret is used as it is, never overwritten, and only if its allowed domains are
+ * exactly ALLOWED_DOMAINS, so the real key can never be sent to a host the sandbox controls.
+ * Only a missing Secret is created, from `value` (needs `write:secrets`); the key is sent to
+ * Daytona only then.
  */
 export async function ensureSecret(daytona: Daytona, value: string | undefined): Promise<void> {
-  if (value) {
+  let allowedDomains = await readAllowedDomains(daytona)
+  if (allowedDomains === undefined) {
+    if (!value) {
+      throw new Error(
+        `Daytona Secret '${SECRET_NAME}' does not exist. Set OPENAI_API_KEY in .env so the example can create it, ` +
+          `or create it in the Daytona Dashboard with allowed domains exactly ${ALLOWED_DOMAINS.join(', ')}.`,
+      )
+    }
     try {
       await daytona.v2.secrets.set(SECRET_NAME, value, {
         allowedDomains: ALLOWED_DOMAINS,
@@ -28,21 +36,16 @@ export async function ensureSecret(daytona: Daytona, value: string | undefined):
       console.log(`Created Daytona Secret '${SECRET_NAME}' for ${ALLOWED_DOMAINS.join(', ')}`)
       return
     } catch (error) {
-      // Already there, or this API key may not write Secrets: check the existing one instead
-      if (!(error instanceof SecretAlreadyExistsError || error instanceof ForbiddenError)) throw error
+      if (error instanceof ForbiddenError) {
+        throw new Error(
+          `Cannot create Daytona Secret '${SECRET_NAME}': DAYTONA_API_KEY lacks write:secrets. Create the Secret ` +
+            `in the Daytona Dashboard with allowed domains exactly ${ALLOWED_DOMAINS.join(', ')}.`,
+        )
+      }
+      // Created concurrently by another run: check that one instead
+      if (!(error instanceof SecretAlreadyExistsError)) throw error
+      allowedDomains = (await readAllowedDomains(daytona)) ?? []
     }
-  }
-
-  let allowedDomains: readonly string[]
-  try {
-    allowedDomains = (await daytona.v2.secrets.get(SECRET_NAME)).allowedDomains
-  } catch (error) {
-    if (!(error instanceof NotFoundError || error instanceof ForbiddenError)) throw error
-    throw new Error(
-      `Daytona Secret '${SECRET_NAME}' is missing or cannot be read. Set OPENAI_API_KEY in .env with a ` +
-        `DAYTONA_API_KEY that has write:secrets and read:secrets, or create the Secret in the Daytona ` +
-        `Dashboard with allowed domains exactly ${ALLOWED_DOMAINS.join(', ')}.`,
-    )
   }
 
   const expected = [...ALLOWED_DOMAINS].sort()
@@ -55,6 +58,22 @@ export async function ensureSecret(daytona: Daytona, value: string | undefined):
   }
   console.log(
     `Using existing Daytona Secret '${SECRET_NAME}'. If OpenAI rejects the key, update the Secret's value ` +
-      `in the Daytona Dashboard, or delete the Secret and run again with OPENAI_API_KEY in .env.`,
+      `in the Daytona Dashboard.`,
   )
+}
+
+// The Secret's allowed domains, or undefined when it does not exist
+async function readAllowedDomains(daytona: Daytona): Promise<readonly string[] | undefined> {
+  try {
+    return (await daytona.v2.secrets.get(SECRET_NAME)).allowedDomains
+  } catch (error) {
+    if (error instanceof NotFoundError) return undefined
+    if (error instanceof ForbiddenError) {
+      throw new Error(
+        `Cannot read Daytona Secret '${SECRET_NAME}': DAYTONA_API_KEY lacks read:secrets, which attaching the ` +
+          `Secret also needs. Key permissions cannot change after creation, so create a new key in the Daytona Dashboard.`,
+      )
+    }
+    throw error
+  }
 }
