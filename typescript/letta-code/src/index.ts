@@ -8,6 +8,7 @@ import { Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
 import * as readline from 'readline'
 import { LettaSession } from './letta-session'
+import { ensureSecret, SECRET_NAME } from './secret'
 
 // Load environment variables from .env file
 dotenv.config()
@@ -22,9 +23,10 @@ async function main() {
     process.exit(1)
   }
 
-  // Check for Letta API key
-  if (!process.env.SANDBOX_LETTA_API_KEY) {
-    console.error('Error: SANDBOX_LETTA_API_KEY environment variable is not set')
+  // Check for the Letta API key, which this script uses on your machine to delete the agent on exit
+  const lettaApiKey = process.env.LETTA_API_KEY
+  if (!lettaApiKey) {
+    console.error('Error: LETTA_API_KEY environment variable is not set')
     console.error('Please create a .env file with your Letta API key')
     process.exit(1)
   }
@@ -34,6 +36,14 @@ async function main() {
 
   // Initialize the Daytona client
   const daytona = new Daytona({ apiKey })
+
+  // Store the Letta key as a Daytona Secret; the sandbox only ever gets a placeholder for it
+  try {
+    await ensureSecret(daytona, lettaApiKey)
+  } catch (error) {
+    console.error(`Error: ${error instanceof Error ? error.message : error}`)
+    process.exit(1)
+  }
 
   let sandbox: Sandbox | undefined
   let lettaSession: LettaSession | undefined
@@ -45,7 +55,7 @@ async function main() {
     if (!agentId) return
     const response = await fetch(`https://api.letta.com/v1/agents/${agentId}`, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${process.env.SANDBOX_LETTA_API_KEY}` },
+      headers: { Authorization: `Bearer ${lettaApiKey}` },
       // Don't let a stalled request keep the script from exiting
       signal: AbortSignal.timeout(10_000),
     })
@@ -80,8 +90,9 @@ async function main() {
     console.log('Creating sandbox...')
     const image = await daytona.v2.images.pull('node:22-bookworm')
     sandbox = await daytona.v2.create(image.id, {
+      // LETTA_API_KEY holds a placeholder; Daytona's proxy swaps in the real key on HTTPS requests to api.letta.com
+      secrets: [{ name: SECRET_NAME, env: 'LETTA_API_KEY' }],
       env: {
-        LETTA_API_KEY: process.env.SANDBOX_LETTA_API_KEY,
         // Keep the pinned Letta Code version: it otherwise updates itself to the latest
         // release every time it starts
         DISABLE_AUTOUPDATER: '1',
