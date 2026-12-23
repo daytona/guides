@@ -7,6 +7,7 @@ import { Daytona } from '@daytona/sdk'
 import { Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
 import * as readline from 'readline'
+import { ensureSecret, SECRET_NAME } from './secret.js'
 import { KimiSession } from './session.js'
 
 dotenv.config()
@@ -19,14 +20,15 @@ async function main() {
     process.exit(1)
   }
 
-  const kimiApiKey = process.env.SANDBOX_KIMI_API_KEY
-  if (!kimiApiKey) {
-    console.error('Error: SANDBOX_KIMI_API_KEY environment variable is not set')
-    console.error('Get a Kimi API key from https://platform.kimi.ai/console/api-keys')
+  const daytona = new Daytona({ apiKey })
+
+  // Store the Kimi key as a Daytona Secret; the sandbox only ever gets a placeholder for it
+  try {
+    await ensureSecret(daytona, process.env.KIMI_API_KEY)
+  } catch (error) {
+    console.error(`Error: ${error instanceof Error ? error.message : error}`)
     process.exit(1)
   }
-
-  const daytona = new Daytona({ apiKey })
 
   let sandbox: Sandbox | undefined
   let session: KimiSession | undefined
@@ -48,20 +50,20 @@ async function main() {
 
   try {
     // Inject the Kimi settings at create time so the CLI runs headless with no
-    // browser login or device flow. The host-side SANDBOX_KIMI_API_KEY maps to the
-    // bare KIMI_API_KEY the CLI expects inside the sandbox. All three variables are
-    // required: with no config file present, the CLI builds its LLM provider entirely
-    // from the environment, and it refuses to start a turn ("LLM not set") unless the
-    // base URL and model name are also set.
+    // browser login or device flow. All three variables are required: with no config
+    // file present, the CLI builds its LLM provider entirely from the environment, and
+    // it refuses to start a turn ("LLM not set") unless the base URL and model name are
+    // also set. The base URL host must be one of the Secret's ALLOWED_DOMAINS.
     // The default sandbox image (Debian with Python 3.12 and pip) has what the
     // Kimi CLI needs; the CLI requires Python 3.12 or newer.
     console.log('Creating sandbox...')
     sandbox = await daytona.v2.create({
       env: {
-        KIMI_API_KEY: kimiApiKey,
         KIMI_BASE_URL: 'https://api.moonshot.ai/v1',
         KIMI_MODEL_NAME: 'kimi-k3',
       },
+      // KIMI_API_KEY holds a placeholder; Daytona's proxy swaps in the real key on HTTPS requests to api.moonshot.ai
+      secrets: [{ name: SECRET_NAME, env: 'KIMI_API_KEY' }],
       // Delete the sandbox one hour after creation, even if this script never
       // cleans up. Raise timeoutSeconds for longer sessions.
       lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete' },
