@@ -1,0 +1,14 @@
+# Dependencies and build output (reinstalled/rebuilt inside the image)
+node_modules
+dist
+
+# Environment files: never bake API keys into the image; pass them at runtime
+.env
+.env.*
+!.env.example
+
+# Logs and misc
+npm-debug.log*
+*.log
+.git
+.vscode
