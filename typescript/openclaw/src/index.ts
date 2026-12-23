@@ -29,7 +29,7 @@ const SANDBOX_LIFETIME_SECONDS = 24 * 60 * 60
 const OPENCLAW_VERSION = '2026.12.17'
 // OpenClaw needs Node.js 24, which the default Daytona image does not have, so
 // the sandbox runs from the official Node.js image with OpenClaw installed.
-// The first run builds the image; later runs reuse it.
+// The first run builds the image; later runs reuse it while Daytona keeps it.
 const SANDBOX_IMAGE = ImageBuilder.fromRegistry('node:24-bookworm').runCommands(
   `npm install -g openclaw@${OPENCLAW_VERSION}`,
 )
