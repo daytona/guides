@@ -1,0 +1,22 @@
+typescript/openai/codex-sdk/src/secret.ts
+  s_f86ffc3bfd0078::t_04a135d5d10c3e 16-19,22-29,39-47,61,64-78
+  s_f86ffc3bfd0078::t_78a29c94a0ed9a 79
+typescript/openai/codex-sdk/README.md
+  s_f86ffc3bfd0078::t_2c657d79ca6bb5 23-24,30,32,40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1ddd80605e8ce725185fd0e2b12f240a48f6ee7a",
+  "prompts": {},
+  "sessions": {
+    "s_f86ffc3bfd0078": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d6259bc14ffecBpC8DmRY6hnUW",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
