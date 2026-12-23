@@ -55,7 +55,7 @@ class EnvironmentContractTests(unittest.TestCase):
             "DEVIN_OUTPOSTS_TOKEN": " \t ",
             "DAYTONA_API_KEY": "   ",
             "OUTPOST_ID": "\n",
-            "SNAPSHOT_NAME": "\r\n",
+            "IMAGE_NAME": "\r\n",
         }
         with (
             patch.dict(os.environ, env, clear=True),
@@ -67,7 +67,7 @@ class EnvironmentContractTests(unittest.TestCase):
         self.assertEqual(
             str(caught.exception),
             "Missing required environment variables: "
-            "DAYTONA_API_KEY, DEVIN_OUTPOSTS_TOKEN, OUTPOST_ID, SNAPSHOT_NAME",
+            "DAYTONA_API_KEY, DEVIN_OUTPOSTS_TOKEN, IMAGE_NAME, OUTPOST_ID",
         )
 
     def test_required_values_are_trimmed_before_being_returned(self) -> None:
@@ -76,7 +76,7 @@ class EnvironmentContractTests(unittest.TestCase):
                 "DEVIN_OUTPOSTS_TOKEN": "  devin-token  ",
                 "DAYTONA_API_KEY": "  daytona-key  ",
                 "OUTPOST_ID": "  outpost-a  ",
-                "SNAPSHOT_NAME": "  snapshot-a  ",
+                "IMAGE_NAME": "  image-a  ",
                 "STATE_DIR": temp_dir,
             }
             with (
@@ -87,20 +87,18 @@ class EnvironmentContractTests(unittest.TestCase):
 
         self.assertEqual(config.devin_outposts_token, "devin-token")
         self.assertEqual(config.outpost_id, "outpost-a")
-        self.assertEqual(config.snapshot_name, "snapshot-a")
+        self.assertEqual(config.image_name, "image-a")
 
 
 class DotenvExampleTests(unittest.TestCase):
-    def test_windows_paths_parse_without_losing_spaces_or_backslashes(self) -> None:
+    def test_example_names_the_v2_image_variable(self) -> None:
         example_path = Path(__file__).resolve().parents[1] / ".env.example"
 
         values = dotenv_values(example_path)
 
-        self.assertEqual(values["WINDOWS_WORKDIR"], r"C:\repos")
-        self.assertEqual(
-            values["DEVIN_WINDOWS_CHROME_PATH"],
-            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-        )
+        self.assertIn("IMAGE_NAME", values)
+        self.assertNotIn("SNAPSHOT_NAME", values)
+        self.assertEqual(values["WORKDIR"], "/home/daytona/workspace")
 
 
 class RedactionTests(unittest.TestCase):

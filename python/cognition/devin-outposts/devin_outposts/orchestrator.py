@@ -14,6 +14,7 @@ import os
 import posixpath
 import shlex
 import threading
+import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -42,24 +43,53 @@ from .sandbox import (
     sandbox_state,
 )
 from .worker import (
+    SUPPORTED_PLATFORMS,
     WorkerHandle,
     attach_worker_process,
     poll_worker_process,
     start_worker_process,
 )
-from .worker_windows import powershell_encoded, ps_quote
 
 try:  # Daytona is an install-time dependency; imports stay here for clear failures.
-    from daytona import Daytona
-    from daytona.v0 import CreateSandboxFromSnapshotParams, ListSandboxesQuery
+    from daytona import (
+        Daytona,
+        DaytonaConflictError,
+        DaytonaConnectionError,
+        DaytonaError,
+        DaytonaInternalServerError,
+        DaytonaServiceUnavailableError,
+    )
+    from daytona.v2 import DISABLED, Resources
+    from daytona.v2.errors import (
+        SandboxCreateRequestTimeoutError,
+        SandboxTerminalStateError,
+    )
 except ImportError:  # pragma: no cover - exercised only in an uninstalled environment.
-    CreateSandboxFromSnapshotParams = None  # type: ignore[assignment]
     Daytona = None  # type: ignore[assignment]
-    ListSandboxesQuery = None  # type: ignore[assignment]
 
 LOGGER = logging.getLogger(__name__)
 ACTIVE_SESSION_STATUSES = {"pending", "running"}
 TERMINAL_SESSION_STATUSES = {"suspended", "terminated"}
+# 1 core is 2 vCPUs. Each concurrently served session runs one sandbox of this size.
+SANDBOX_CPU = 1
+SANDBOX_MEMORY_MIB = 8192
+SANDBOX_DISK_MIB = 10240
+# Serving sandboxes are persistent and the orchestrator decides when they stop.
+# As a safety net, a sandbox is stopped (keeping its disk) this long after each
+# start, even if the orchestrator is down; 24 hours is the most a lifecycle
+# timeout allows. The next serve starts it again.
+SANDBOX_RUN_SECONDS = 86400
+CREATE_RETRY_DELAYS = (1.0, 3.0)
+SETTLED_STATES = ["started", "stopped"]
+
+
+def _is_transient_create_error(exc: Exception) -> bool:
+    """A create that got no answer, or a 5xx other than 501, may succeed when sent again."""
+    if isinstance(exc, (DaytonaConnectionError, SandboxCreateRequestTimeoutError)):
+        return True
+    if isinstance(exc, (DaytonaInternalServerError, DaytonaServiceUnavailableError)):
+        return getattr(exc, "status_code", None) != 501
+    return False
 
 
 class StateStore:
@@ -228,6 +258,17 @@ class Orchestrator:
         status = entry_session_status(entry)
         acceptor_id = entry_acceptor_id(entry)
 
+        platform = entry_platform(entry)
+        if platform not in SUPPORTED_PLATFORMS:
+            # Leave the entry, claimed or not, and its sandbox untouched for an
+            # orchestrator that can serve it.
+            LOGGER.warning(
+                "Skipping %s session %s: only Linux outposts run on Daytona v2",
+                platform,
+                session_id,
+            )
+            return
+
         if already_claimed or (
             phase == "claimed" and acceptor_id == self.config.acceptor_id
         ):
@@ -341,7 +382,7 @@ class Orchestrator:
                         raise RuntimeError(
                             f"sandbox could not be created for {session_id}"
                         )
-                    self.clone_configured_repos(sandbox, entry_platform(latest))
+                    self.clone_configured_repos(sandbox)
                     worker = start_worker_process(
                         sandbox, self.config, session_id, latest, claim
                     )
@@ -407,58 +448,97 @@ class Orchestrator:
     ) -> tuple[Any | None, bool]:
         sandbox_name = sandbox_name_for(session_id)
         labels = labels_for(self.config, session_id)
-        try:
-            sandbox = self.daytona.v0.get(sandbox_name)
+        sandbox = self._find_sandbox(sandbox_name)
+        if sandbox is not None:
             self._validate_sandbox_labels(sandbox, labels)
             self._ensure_started(sandbox)
             return sandbox, False
-        except Exception as exc:
-            if not is_not_found(exc):
-                raise
-            if not create_if_missing:
-                return None, False
+        if not create_if_missing:
+            return None, False
 
-        if CreateSandboxFromSnapshotParams is None:
+        if Daytona is None:
             raise RuntimeError("Daytona SDK is not installed")
 
-        params = CreateSandboxFromSnapshotParams(
-            name=sandbox_name,
-            snapshot=self.config.snapshot_name,
-            labels=labels,
-            auto_stop_interval=0,
-            auto_delete_interval=-1,
-        )
-        sandbox = self.daytona.v0.create(params, timeout=120)
+        # Sandbox search catches up shortly after a create. The name is also the
+        # create's idempotency key, so a create in that window returns the existing
+        # sandbox instead of a second one; its labels are checked the same way.
+        try:
+            sandbox = self._create_sandbox(sandbox_name, labels)
+        except DaytonaConflictError:
+            # The name is taken by a sandbox created with other options, for
+            # example from an older image: serve that one if its labels match.
+            sandbox = self._find_sandbox(sandbox_name)
+            if sandbox is None:
+                raise
+        else:
+            # A create response leaves labels unknown until a detail read.
+            sandbox.refresh_data()
+        self._validate_sandbox_labels(sandbox, labels)
         self._ensure_started(sandbox)
         LOGGER.info("Created sandbox %s for session %s", sandbox_name, session_id)
         return sandbox, True
 
-    def clone_configured_repos(self, sandbox: Any, platform: str) -> None:
+    def _find_sandbox(self, sandbox_name: str) -> Any | None:
+        found = self.daytona.v2.find_by_name(sandbox_name)
+        if not found:
+            return None
+        sandbox = found[0]
+        # Search results can lag behind the sandbox; read its labels and state.
+        sandbox.refresh_data()
+        return sandbox
+
+    def _create_sandbox(self, sandbox_name: str, labels: Mapping[str, str]) -> Any:
+        delays = iter(CREATE_RETRY_DELAYS)
+        while True:
+            try:
+                return self.daytona.v2.create(
+                    self.config.image_name,
+                    name=sandbox_name,
+                    labels=dict(labels),
+                    resources=Resources(
+                        cpu=SANDBOX_CPU,
+                        memory_mib=SANDBOX_MEMORY_MIB,
+                        disk_mib=SANDBOX_DISK_MIB,
+                    ),
+                    persistent=True,
+                    # No idle timeout, not even a project default: the
+                    # orchestrator decides when a sandbox stops.
+                    lifecycle_policy={
+                        "timeout_seconds": SANDBOX_RUN_SECONDS,
+                        "on_timeout": "stop",
+                        "idle_expiry_seconds": DISABLED,
+                    },
+                    wait_seconds=120,
+                )
+            except SandboxTerminalStateError as exc:
+                # That sandbox failed before it started and keeps the name's key
+                # until it is deleted: delete it and retry.
+                try:
+                    self.daytona.v2.delete(exc.sandbox_id)
+                except DaytonaError:
+                    pass
+                delay = next(delays, None)
+                if delay is None:
+                    raise
+            except DaytonaError as exc:
+                delay = next(delays, None) if _is_transient_create_error(exc) else None
+                if delay is None:
+                    raise
+            time.sleep(delay)
+
+    def clone_configured_repos(self, sandbox: Any) -> None:
         if not self.config.repos:
             return
 
-        if platform == "windows":
-            repos_dir = self.config.windows_workdir
-            mkdir_command = powershell_encoded(
-                f"New-Item -ItemType Directory -Path {ps_quote(repos_dir)} -Force | Out-Null"
-            )
-        else:
-            repos_dir = self.config.workdir
-            mkdir_command = f"mkdir -p {shlex.quote(repos_dir)}"
-        mkdir_response = sandbox.process.exec(mkdir_command, timeout=30)
+        repos_dir = self.config.workdir
+        mkdir_response = sandbox.exec(f"mkdir -p {shlex.quote(repos_dir)}", timeout=30)
         if getattr(mkdir_response, "exit_code", 1) != 0:
             raise RuntimeError("failed to create sandbox repos dir")
 
         for repo in self.config.repos:
-            if platform == "windows":
-                target_path = rf"{repos_dir}\{repo.target_name}"
-                exists_command = powershell_encoded(
-                    f"if (Test-Path -LiteralPath {ps_quote(target_path)}) {{ exit 0 }}; exit 1"
-                )
-            else:
-                target_path = posixpath.join(repos_dir, repo.target_name)
-                exists_command = f"test -e {shlex.quote(target_path)}"
-            exists_response = sandbox.process.exec(exists_command, timeout=15)
+            target_path = posixpath.join(repos_dir, repo.target_name)
+            exists_command = f"test -e {shlex.quote(target_path)}"
+            exists_response = sandbox.exec(exists_command, timeout=15)
             if getattr(exists_response, "exit_code", 1) == 0:
                 LOGGER.info(
                     "Configured repo %s already exists in sandbox; skipping clone",
@@ -468,8 +548,8 @@ class Orchestrator:
             LOGGER.info("Cloning configured repo %s into sandbox", repo.target_name)
             try:
                 sandbox.git.clone(
-                    url=repo.url,
-                    path=target_path,
+                    repo.url,
+                    target_path,
                     username=self.config.git_username,
                     password=self.config.git_token,
                 )
@@ -580,10 +660,11 @@ class Orchestrator:
     # --- sandbox lifecycle ---
 
     def _ensure_started(self, sandbox: Any) -> None:
-        state = sandbox_state(sandbox)
-        if state in {"", "started", "running"}:
-            return
-        sandbox.start(timeout=120)
+        # State reads can lag behind a transition (a stop still reads as stopping,
+        # a new sandbox as creating), so wait until it has settled.
+        sandbox.wait(until=SETTLED_STATES, timeout=120)
+        if sandbox_state(sandbox) == "stopped":
+            sandbox.start(timeout=120)
 
     def _validate_sandbox_labels(self, sandbox: Any, labels: Mapping[str, str]) -> None:
         current = dict(getattr(sandbox, "labels", None) or {})
@@ -608,7 +689,7 @@ class Orchestrator:
 
     def _get_sandbox_by_session_id(self, session_id: str) -> Any | None:
         try:
-            return self.daytona.v0.get(sandbox_name_for(session_id))
+            return self._find_sandbox(sandbox_name_for(session_id))
         except Exception as exc:
             if is_not_found(exc):
                 return None
@@ -621,12 +702,8 @@ class Orchestrator:
 
     def _stop_sandbox(self, sandbox: Any, session_id: str) -> None:
         try:
-            if sandbox_state(sandbox) not in {
-                "stopped",
-                "archived",
-                "destroyed",
-                "deleted",
-            }:
+            sandbox.wait(until=SETTLED_STATES, timeout=120)
+            if sandbox_state(sandbox) == "started":
                 sandbox.stop(timeout=120)
             LOGGER.info("Stopped sandbox for session %s", session_id)
         except Exception as exc:
@@ -672,11 +749,12 @@ class Orchestrator:
                 LOGGER.warning("Janitor failed: %s", self.config.redacted(exc))
 
     def run_janitor_once(self) -> None:
-        if ListSandboxesQuery is None:
-            return
-        query = ListSandboxesQuery(labels={"devin.outpost_id": self.config.outpost_id})
         active = self._active_session_ids()
-        for sandbox in self.daytona.v0.list(query):
+        for sandbox in self.daytona.v2.search_iter(
+            labels={"devin.outpost_id": self.config.outpost_id}
+        ):
+            if sandbox_state(sandbox) in {"destroying", "destroyed"}:
+                continue
             session_id = sandbox_label(sandbox, "devin.session_id")
             if not session_id or session_id in active:
                 continue

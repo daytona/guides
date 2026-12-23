@@ -21,6 +21,7 @@ LOGGER = logging.getLogger(__name__)
 
 DEFAULT_DEVIN_API_URL = "https://api.devin.ai"
 DEFAULT_STATE_DIR = "~/.devin-outposts-orchestrator"
+# The packaged image runs as the `daytona` user, whose home is /home/daytona.
 DEFAULT_WORKDIR = "/home/daytona/workspace"
 DEFAULT_DEVIN_CHROME_PATH = "/usr/bin/chromium"
 DEFAULT_MAX_CONCURRENT_SESSIONS = 5
@@ -28,8 +29,6 @@ DEFAULT_WORKER_POLL_SECONDS = 5.0
 DEFAULT_WATCH_RECONNECT_SECONDS = 3.0
 DEFAULT_JANITOR_INTERVAL_SECONDS = 60.0
 DEFAULT_PENDING_POLL_SECONDS = 15.0
-DEFAULT_WINDOWS_WORKDIR = r"C:\repos"
-DEFAULT_WINDOWS_CHROME_PATH = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 
 
 class ConfigError(RuntimeError):
@@ -47,7 +46,7 @@ class Config:
     devin_outposts_token: str
     devin_api_url: str
     outpost_id: str
-    snapshot_name: str
+    image_name: str
     max_concurrent_sessions: int
     state_dir: Path
     acceptor_id: str
@@ -56,8 +55,6 @@ class Config:
     repos: tuple[RepoSpec, ...]
     git_username: str | None
     git_token: str | None
-    windows_workdir: str = DEFAULT_WINDOWS_WORKDIR
-    windows_chrome_path: str = DEFAULT_WINDOWS_CHROME_PATH
     worker_poll_seconds: float = DEFAULT_WORKER_POLL_SECONDS
     watch_reconnect_seconds: float = DEFAULT_WATCH_RECONNECT_SECONDS
     janitor_interval_seconds: float = DEFAULT_JANITOR_INTERVAL_SECONDS
@@ -71,7 +68,7 @@ class Config:
             "DEVIN_OUTPOSTS_TOKEN": _empty_to_none(_env("DEVIN_OUTPOSTS_TOKEN")),
             "DAYTONA_API_KEY": _empty_to_none(_env("DAYTONA_API_KEY")),
             "OUTPOST_ID": _empty_to_none(_env("OUTPOST_ID")),
-            "SNAPSHOT_NAME": _empty_to_none(_env("SNAPSHOT_NAME")),
+            "IMAGE_NAME": _empty_to_none(_env("IMAGE_NAME")),
         }
         missing = sorted(name for name, value in required.items() if value is None)
         if missing:
@@ -80,7 +77,7 @@ class Config:
             )
         devin_outposts_token = cast(str, required["DEVIN_OUTPOSTS_TOKEN"])
         outpost_id = cast(str, required["OUTPOST_ID"])
-        snapshot_name = cast(str, required["SNAPSHOT_NAME"])
+        image_name = cast(str, required["IMAGE_NAME"])
 
         state_dir = Path(_env("STATE_DIR", DEFAULT_STATE_DIR)).expanduser()
         state_dir.mkdir(parents=True, exist_ok=True)
@@ -100,12 +97,6 @@ class Config:
         api_url = normalize_devin_api_url(_env("DEVIN_API_URL", DEFAULT_DEVIN_API_URL))
         workdir = _env("WORKDIR", DEFAULT_WORKDIR).rstrip("/") or DEFAULT_WORKDIR
         chrome_path = _env("DEVIN_CHROME_PATH", DEFAULT_DEVIN_CHROME_PATH)
-        windows_workdir = (
-            _env("WINDOWS_WORKDIR", DEFAULT_WINDOWS_WORKDIR) or DEFAULT_WINDOWS_WORKDIR
-        )
-        windows_chrome_path = _env(
-            "DEVIN_WINDOWS_CHROME_PATH", DEFAULT_WINDOWS_CHROME_PATH
-        )
         git_username = _empty_to_none(_env("GIT_USERNAME"))
         git_token = _empty_to_none(_env("GIT_TOKEN"))
 
@@ -113,7 +104,7 @@ class Config:
             devin_outposts_token=devin_outposts_token,
             devin_api_url=api_url,
             outpost_id=outpost_id,
-            snapshot_name=snapshot_name,
+            image_name=image_name,
             max_concurrent_sessions=max_concurrent,
             state_dir=state_dir,
             acceptor_id=acceptor_id,
@@ -122,8 +113,6 @@ class Config:
             repos=parse_repos(_env("REPOS")),
             git_username=git_username,
             git_token=git_token,
-            windows_workdir=windows_workdir,
-            windows_chrome_path=windows_chrome_path,
         )
 
     def redacted(self, value: object) -> str:
@@ -137,15 +126,6 @@ class Config:
         ]
         return tuple(value for value in values if value)
 
-    def workdir_for(self, platform: str) -> str:
-        return self.windows_workdir if platform == "windows" else self.workdir
-
-    def chrome_path_for(self, platform: str) -> str:
-        return (
-            self.windows_chrome_path
-            if platform == "windows"
-            else self.devin_chrome_path
-        )
 
 
 def load_dotenv_if_available() -> None:

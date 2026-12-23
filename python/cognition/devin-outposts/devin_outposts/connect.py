@@ -378,7 +378,7 @@ def _build_parser() -> argparse.ArgumentParser:
         prog="outposts-connect",
         description="Connect a Devin outpost and write its credentials to .env.",
     )
-    parser.add_argument("--platform", choices=("linux", "windows"), default="linux")
+    parser.add_argument("--platform", choices=("linux",), default="linux")
     parser.add_argument("--outpost-name")
     parser.add_argument("--env-file", type=Path, default=DEFAULT_ENV_FILE)
     parser.add_argument("--force", action="store_true")

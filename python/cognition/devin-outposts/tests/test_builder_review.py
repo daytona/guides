@@ -1,115 +1,82 @@
-from __future__ import annotations
-
 import io
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from importlib.resources import as_file
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from daytona.v0 import CreateSnapshotParams, Image, Resources
-from daytona_api_client import SnapshotState
+from daytona.v2 import ImageBuilder
+from daytona.v2.errors import ImageNameTakenError
 
-from devin_outposts import build_linux_snapshot as snapshot_builder
-from devin_outposts.build_linux_snapshot import EXIT_COLLISION, main
+from devin_outposts import build_linux_image as image_builder
+from devin_outposts.build_linux_image import EXIT_COLLISION, main
 
 
-class LinuxSnapshotReuseTests(unittest.TestCase):
-    def run_with_existing_snapshot(
-        self, state: SnapshotState
-    ) -> tuple[int, str, str, Mock]:
-        snapshot = SimpleNamespace(name="review-snapshot", state=state)
-        daytona = Mock(spec_set=["v0"])
-        daytona.v0.snapshot.list.return_value = SimpleNamespace(
-            items=[snapshot], total_pages=1
-        )
+class ImageBuilderTests(unittest.TestCase):
+    def run_main(self, images: Mock) -> tuple[int, str, str]:
+        daytona = SimpleNamespace(v2=SimpleNamespace(images=images))
         stdout = io.StringIO()
         stderr = io.StringIO()
-
         with (
-            patch("devin_outposts.build_linux_snapshot.load_env_file"),
-            patch(
-                "devin_outposts.build_linux_snapshot.dockerfile_sha8",
-                return_value="12345678",
-            ),
-            patch(
-                "devin_outposts.build_linux_snapshot.snapshot_name",
-                return_value="review-snapshot",
-            ),
-            patch("devin_outposts.build_linux_snapshot.Daytona", return_value=daytona),
+            patch("devin_outposts.build_linux_image.load_env_file"),
+            patch("devin_outposts.build_linux_image.dockerfile_sha8", return_value="abcd1234"),
+            patch("devin_outposts.build_linux_image.image_name", return_value="review-image"),
+            patch("devin_outposts.build_linux_image.Daytona", return_value=daytona),
             redirect_stdout(stdout),
             redirect_stderr(stderr),
         ):
             result = main()
+        return result, stdout.getvalue(), stderr.getvalue()
 
-        return result, stdout.getvalue(), stderr.getvalue(), daytona.v0
+    def test_ready_existing_image_is_reused(self) -> None:
+        images = Mock()
+        images.build.return_value = SimpleNamespace(id="img_1", name="review-image", status="ready")
 
-    def test_active_existing_snapshot_is_reused(self) -> None:
-        result, stdout, stderr, v0 = self.run_with_existing_snapshot(
-            SnapshotState.ACTIVE
-        )
-
-        self.assertEqual(result, 0)
-        self.assertIn("Reusing snapshot: review-snapshot state=active", stdout)
-        self.assertEqual(stderr, "")
-        v0.snapshot.create.assert_not_called()
-
-    def test_unusable_existing_snapshot_is_a_collision(self) -> None:
-        for state in (
-            SnapshotState.BUILD_FAILED,
-            SnapshotState.ERROR,
-            SnapshotState.INACTIVE,
-        ):
-            with self.subTest(state=state):
-                result, stdout, stderr, v0 = self.run_with_existing_snapshot(state)
-
-                self.assertEqual(result, EXIT_COLLISION)
-                self.assertIn("Snapshot name: review-snapshot", stdout)
-                self.assertEqual(
-                    stderr,
-                    "Snapshot name collision: review-snapshot "
-                    f"state={state.value}; expected active\n",
-                )
-                v0.snapshot.create.assert_not_called()
-
-
-class LinuxSnapshotCreationTests(unittest.TestCase):
-    def test_missing_snapshot_is_created_via_v0(self) -> None:
-        name = "review-snapshot"
-        daytona = Mock(spec_set=["v0"])
-        create_snapshot = Mock(
-            return_value=SimpleNamespace(name=name, state=SnapshotState.ACTIVE)
-        )
-        daytona.v0 = SimpleNamespace(
-            snapshot=SimpleNamespace(
-                list=Mock(return_value=SimpleNamespace(items=[], total_pages=1)),
-                create=create_snapshot,
-            )
-        )
-        with as_file(snapshot_builder.DOCKERFILE) as dockerfile_path:
-            expected_image = Image.from_dockerfile(dockerfile_path)
-        expected_params = CreateSnapshotParams(
-            name=name,
-            image=expected_image,
-            resources=Resources(
-                cpu=snapshot_builder.DEFAULT_CPU,
-                memory=snapshot_builder.DEFAULT_MEMORY_GB,
-                disk=snapshot_builder.DEFAULT_DISK_GB,
-            ),
-        )
-
-        with (
-            patch("devin_outposts.build_linux_snapshot.load_env_file"),
-            patch("devin_outposts.build_linux_snapshot.snapshot_name", return_value=name),
-            patch("devin_outposts.build_linux_snapshot.Daytona", return_value=daytona),
-            redirect_stdout(io.StringIO()),
-        ):
-            result = main()
+        result, stdout, _ = self.run_main(images)
 
         self.assertEqual(result, 0)
-        create_snapshot.assert_called_once_with(
-            expected_params, on_logs=snapshot_builder.stream_log, timeout=0
+        self.assertIn("Reusing image: review-image status=ready", stdout)
+        images.follow_build_logs.assert_not_called()
+
+    def test_name_taken_by_other_dockerfile_is_a_collision(self) -> None:
+        images = Mock()
+        images.build.side_effect = ImageNameTakenError("image name taken")
+
+        result, stdout, stderr = self.run_main(images)
+
+        self.assertEqual(result, EXIT_COLLISION)
+        self.assertIn("Image name: review-image", stdout)
+        self.assertIn("Image name collision: review-image", stderr)
+
+    def test_new_image_is_built_from_the_packaged_dockerfile(self) -> None:
+        images = Mock()
+        images.build.return_value = SimpleNamespace(id="img_1", name="review-image", status="building")
+        images.get.return_value = SimpleNamespace(id="img_1", name="review-image", status="ready", error=None)
+
+        result, stdout, _ = self.run_main(images)
+
+        self.assertEqual(result, 0)
+        builder, = images.build.call_args.args
+        self.assertIsInstance(builder, ImageBuilder)
+        self.assertEqual(images.build.call_args.kwargs, {"name": "review-image"})
+        dockerfile = image_builder.DOCKERFILE.read_text(encoding="utf-8")
+        self.assertEqual(builder.to_dockerfile().strip(), dockerfile.strip())
+        images.follow_build_logs.assert_called_once_with(
+            "img_1",
+            on_logs=image_builder.stream_log,
+            timeout=image_builder.BUILD_TIMEOUT_SECONDS,
         )
+        images.get.assert_called_once_with("img_1", wait="ready", timeout=image_builder.BUILD_TIMEOUT_SECONDS)
+        self.assertIn("Image ready: review-image status=ready", stdout)
+
+    def test_failed_build_is_reported(self) -> None:
+        images = Mock()
+        images.build.return_value = SimpleNamespace(id="img_1", name="review-image", status="building")
+        images.get.return_value = SimpleNamespace(id="img_1", name="review-image", status="failed", error="boom")
+
+        result, _, stderr = self.run_main(images)
+
+        self.assertEqual(result, 1)
+        self.assertIn("Image build failed: review-image status=failed boom", stderr)
 
 
 if __name__ == "__main__":
