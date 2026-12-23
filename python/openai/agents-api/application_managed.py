@@ -9,30 +9,28 @@ sandbox and session when done. Best for short, interactive runs.
 
 import os
 import shlex
+import time
 from pathlib import Path
 
-from daytona import (
-    Daytona,
-)
-from daytona.v0 import (
-    CreateSandboxFromImageParams,
-    Image,
-    Sandbox,
-    SessionExecuteRequest,
-)
+from daytona import Daytona
+from daytona.v2 import DISABLED, ImageBuilder, Sandbox
 from dotenv import load_dotenv
 from openai import OpenAI
 
 load_dotenv()
 
-WORKSPACE = "/home/daytona/workspace"
-EXEC_SESSION = "codex-exec-server"
+WORKSPACE = "/root/workspace"
+EXEC_SERVER = "codex-exec-server"
 BRIEF_FILE = Path(__file__).parent / "brief.txt"
 TASK = "Read brief.txt and produce a five-step migration plan."
+# The sandbox is deleted this long after it starts, even if a run is interrupted.
+SANDBOX_LIFETIME_SECONDS = 3600
+# How long the executor must stay up after launch before the turn is sent.
+EXECUTOR_STARTUP_SECONDS = 5
 
 
-def build_image() -> Image:
-    return Image.debian_slim("3.13").run_commands(
+def build_image() -> ImageBuilder:
+    return ImageBuilder.debian_slim("3.13").run_commands(
         "apt-get update && apt-get install -y --no-install-recommends "
         "ca-certificates curl file git nodejs npm poppler-utils ripgrep",
         "npm install --global @openai/codex@alpha",
@@ -46,29 +44,27 @@ def start_sandbox(
     remote_url: str,
 ) -> Sandbox:
     """Create a sandbox, seed the workspace, and start the executor inside it."""
-    sandbox = daytona.v0.create(
-        CreateSandboxFromImageParams(
-            image=build_image(),
-            # Only the restricted executor key enters the sandbox. Agent-generated
-            # code can read it, so it is a restricted environment key that can only
-            # connect environments. The application key never leaves your machine.
-            env_vars={"CODEX_API_KEY": executor_api_key},
-            labels={"agents-api-environment-id": environment_id},
-            # The executor's connection to OpenAI is an outbound, long-lived
-            # WebSocket that Daytona's inactivity tracking does not observe.
-            # Disable auto-stop so the sandbox is not stopped mid-turn; ttl_minutes
-            # bounds its lifetime if a run is interrupted.
-            auto_stop_interval=0,
-            ttl_minutes=15,
-        ),
-        timeout=0,
+    # The first run builds the image (a few minutes); later runs can reuse the
+    # cached build.
+    sandbox = daytona.v2.create_from_build(
+        build_image(),
+        labels={"agents-api-environment-id": environment_id},
+        # A lifetime that counts from the start, whatever the sandbox does, and no
+        # idle timeout (not even a project default): the executor's quiet, outbound
+        # WebSocket cannot get it deleted mid-turn, and an interrupted run cannot
+        # leave it running.
+        lifecycle_policy={
+            "timeout_seconds": SANDBOX_LIFETIME_SECONDS,
+            "on_timeout": "delete",
+            "idle_expiry_seconds": DISABLED,
+        },
     )
 
     try:
-        # The sandbox user owns its home directory, so no permission setup is
-        # needed for a workspace under it. Upload the task file from disk.
-        sandbox.process.exec(f"mkdir -p {WORKSPACE}")
-        sandbox.fs.upload_file(str(BRIEF_FILE), f"{WORKSPACE}/brief.txt")
+        # The sandbox runs as root, so the workspace under /root needs no
+        # permission setup. Upload the task file from disk.
+        sandbox.fs.mkdir(WORKSPACE)
+        sandbox.fs.upload_file(BRIEF_FILE, f"{WORKSPACE}/brief.txt")
 
         # Launch the executor with the environment ID and remote URL returned by
         # the API. Pass the remote URL through unchanged.
@@ -82,14 +78,25 @@ def start_sandbox(
                 environment_id,
             ]
         )
-        sandbox.process.create_session(EXEC_SESSION)
-        sandbox.process.execute_session_command(
-            EXEC_SESSION,
-            SessionExecuteRequest(
-                command=f"cd {WORKSPACE} && exec {command}",
-                run_async=True,
-            ),
+        # A background process: it keeps running after this call returns. Only
+        # the restricted executor key enters the sandbox, and only in this
+        # process's environment. Agent-generated code can still read it, so it is
+        # a restricted environment key that can only connect environments. The
+        # application key never leaves your machine.
+        executor = sandbox.process.start(
+            f"exec {command}",
+            name=EXEC_SERVER,
+            cwd=WORKSPACE,
+            env={"CODEX_API_KEY": executor_api_key},
+            keep_logs="until_cleanup",
         )
+        # If the executor exits right away, for example because the executor key
+        # lacks a permission, the turn would wait for a connection that never
+        # comes. Report its output instead.
+        time.sleep(EXECUTOR_STARTUP_SECONDS)
+        if executor.get().state == "terminal":
+            output = "".join(frame.data for frame in executor.logs().items)
+            raise RuntimeError(f"codex exec-server exited:\n{output}")
         return sandbox
     except BaseException:
         sandbox.delete()
@@ -110,9 +117,7 @@ def main() -> None:
         session = client.beta.agents.sessions.create(
             agent={
                 "model": "gpt-6-astra",
-                "instructions": (
-                    "Work from files in /home/daytona/workspace and answer concisely."
-                ),
+                "instructions": f"Work from files in {WORKSPACE} and answer concisely.",
             },
             environment={"type": "self_hosted", "workspace_directory": WORKSPACE},
         )
