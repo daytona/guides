@@ -4,14 +4,11 @@
  */
 
 import { Daytona } from '@daytona/sdk'
-import { Sandbox } from '@daytona/sdk/v0'
+import type { Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
-import * as fs from 'fs'
 import * as path from 'path'
 
 dotenv.config()
-
-const APP_DIR = '/home/daytona/anchor'
 
 function requireEnv(name: string): string {
   const value = process.env[name]
@@ -23,12 +20,12 @@ function requireEnv(name: string): string {
   return value
 }
 
-async function runChecked(sandbox: Sandbox, command: string, timeoutSeconds: number): Promise<string> {
-  const response = await sandbox.process.executeCommand(command, APP_DIR, undefined, timeoutSeconds)
-  const output = response.result?.trim() ?? ''
+async function runChecked(sandbox: Sandbox, cwd: string, command: string, timeoutSeconds: number): Promise<string> {
+  const response = await sandbox.exec(command, { cwd, executionTimeoutSeconds: timeoutSeconds })
+  const output = response.output.trim()
   if (output) console.log(output)
-  if (response.exitCode) {
-    throw new Error(`Command failed (${response.exitCode}): ${command}`)
+  if (response.exitCode !== 0) {
+    throw new Error(`Command failed (${response.exitCode ?? response.reason}): ${command}`)
   }
   return output
 }
@@ -64,33 +61,42 @@ async function main() {
 
   try {
     console.log('Creating sandbox...')
-    sandbox = await daytona.v0.create({
-      envVars: {
+    // The script in the sandbox needs Node.js and npm, so the sandbox runs from the official Node.js image
+    const image = await daytona.v2.images.pull('node:22-bookworm')
+    sandbox = await daytona.v2.create(image.id, {
+      env: {
         ANCHOR_API_KEY: anchorApiKey,
         // Alias the name the SDK reads, so session and task calls authenticate
         // even when a script does not call setConfig or pass api_key.
         ANCHORBROWSER_API_KEY: anchorApiKey,
       },
+      // Delete the sandbox after one hour, even if the cleanup handler never runs
+      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
     })
     process.once('SIGINT', onSignal)
     process.once('SIGTERM', onSignal)
 
     console.log('Installing Anchor SDK in the sandbox...')
-    await sandbox.fs.createFolder(APP_DIR, '755')
+    // The app directory, in the home directory of the sandbox user (root: /root/anchor)
+    const appDir = `${(await sandbox.exec('printf %s "$HOME"')).stdout}/anchor`
+    await sandbox.fs.mkdir(appDir)
     const localDir = path.join(__dirname, '..', 'sandbox')
     for (const fileName of ['package.json', 'browse.ts']) {
-      await sandbox.fs.uploadFile(fs.readFileSync(path.join(localDir, fileName)), `${APP_DIR}/${fileName}`)
+      await sandbox.fs.uploadFile(path.join(localDir, fileName), `${appDir}/${fileName}`)
     }
 
     // anchorbrowser depends on Playwright. Skip the local browser download:
     // Chromium runs in Anchor Cloud, not in this sandbox.
-    await runChecked(sandbox, 'PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install', 300)
-    await runChecked(sandbox, 'npx tsx browse.ts', 600)
+    await runChecked(sandbox, appDir, 'PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install', 300)
+    await runChecked(sandbox, appDir, 'npx tsx browse.ts', 600)
 
     console.log('Done.')
   } catch (error) {
-    console.error(error)
-    process.exitCode = 1
+    // After Ctrl+C the sandbox is already being deleted, so the running command fails: don't report that
+    if (!cleanupPromise) {
+      console.error(error)
+      process.exitCode = 1
+    }
   } finally {
     await cleanupSandbox()
     process.off('SIGINT', onSignal)
