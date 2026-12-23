@@ -4,7 +4,7 @@
 
 This example builds an autonomous bug-fix agent with [Flue](https://flueframework.com/) and [Daytona](https://www.daytona.com/). Given a GitHub issue, the agent:
 
-1. Spins up a fresh Daytona sandbox.
+1. Spins up a fresh Daytona sandbox, with your GitHub token attached as a [Daytona Secret](#github-token-as-a-daytona-secret).
 2. Clones the target repository (your fork) into the sandbox.
 3. Reads the issue and the relevant source code.
 4. Writes a **failing test** that reproduces the bug.
@@ -14,7 +14,7 @@ This example builds an autonomous bug-fix agent with [Flue](https://flueframewor
 
 The whole TDD loop runs inside an isolated Daytona sandbox, so the agent can install dependencies and execute arbitrary code from any repository without ever touching your host machine. A sandbox is essential for this workflow: the agent clones unknown code, installs unknown dependencies, and executes the project's test suite — operations that need strict isolation from your host. Daytona provisions a fresh isolated environment for every run and tears it down on completion, so an untrusted repository can never affect your host.
 
-> Note: By default, this example passes your GitHub token into the sandbox as a plain environment variable, where any code running in the sandbox - including the cloned repository's tests and the agent itself - can read it. We recommend [injecting the token as a Daytona Secret](#recommended-inject-the-github-token-as-a-daytona-secret) instead.
+> Note: Your GitHub token never enters the sandbox. It is stored as a [Daytona Secret](#github-token-as-a-daytona-secret), and the sandbox only gets a placeholder that Daytona replaces with the real token on requests to GitHub.
 
 ## Features
 
@@ -48,9 +48,9 @@ Copy `.env.example` to `.env` and fill in:
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `DAYTONA_API_KEY` | yes | Get one from the [Daytona Dashboard](https://app.daytona.com/dashboard/keys) |
+| `DAYTONA_API_KEY` | yes | Get one from the [Daytona Dashboard](https://app.daytona.com/dashboard/keys). It needs the `write:sandboxes`, `delete:sandboxes` and `read:secrets` permissions, plus `write:secrets` if the example should create the Secret for you |
 | `ANTHROPIC_API_KEY` | yes | For this agent's default model, `anthropic/claude-sonnet-4-6`. Required only if you don't override `MODEL`. (Flue itself has no default; our `bug-fix.ts` picks one.) |
-| `GITHUB_TOKEN` | yes² | Personal Access Token with `repo` scope. Create at [github.com/settings/tokens](https://github.com/settings/tokens) |
+| `GITHUB_TOKEN` | no² | Personal Access Token (classic) with `repo` scope, used by `gh` and git inside the sandbox. Create at [github.com/settings/tokens](https://github.com/settings/tokens) |
 | `MODEL` | no | Override this agent's default. Any `provider/model-id` recognized by [`@mariozechner/pi-ai`](https://www.npmjs.com/package/@mariozechner/pi-ai). Examples: `anthropic/claude-opus-4-7`, `openai/gpt-5.5` |
 | `DEMO_REPO` | no¹ | Default target fork in `<owner>/<repo>` form (e.g. `your-username/your-fork`). Used when the webhook payload omits `repo` |
 | `DEMO_ISSUE` | no¹ | Default issue number (e.g. `284`). Used when the webhook payload omits `issueNumber` |
@@ -58,7 +58,7 @@ Copy `.env.example` to `.env` and fill in:
 
 ¹ Either set both `DEMO_REPO`/`DEMO_ISSUE` in `.env` and trigger with an empty payload, **or** omit them from `.env` and pass `repo` / `issueNumber` in every webhook payload. One or the other must be present.
 
-² With the [recommended Daytona Secret](#recommended-inject-the-github-token-as-a-daytona-secret), the token is only needed once, to create the Secret.
+² `GITHUB_TOKEN` is read only when the `github-token` Daytona Secret does not exist yet, to create it; once the Secret exists, the token is not sent anywhere and you can remove it from `.env`. Leave it empty if you created the Secret in the Daytona Dashboard.
 
 > **Why two repos?** GitHub forks have **issues disabled by default** and don't carry over issues from the upstream. The agent therefore reads the issue from the fork's upstream parent (which it auto-detects), but pushes its branch and opens the PR against your fork. So you keep the demo isolated to your account: no spam to `vercel/ms` maintainers, no extra setup on your side.
 
@@ -67,50 +67,23 @@ cp .env.example .env
 # edit .env with your values
 ```
 
-## Recommended: inject the GitHub token as a Daytona Secret
+## GitHub token as a Daytona Secret
 
-By default, the example passes `GITHUB_TOKEN` into the sandbox as a plain `GH_TOKEN` environment variable, so anything running inside the sandbox - including the coding agent and the tests of the repository it cloned - can read the raw token with `env`. We recommend a [Daytona Secret](https://www.daytona.com/docs/secrets) instead: it keeps the raw value out of the sandbox entirely. The environment variable holds only an opaque placeholder (`dtns_...`), and Daytona's outbound proxy substitutes the real value into outgoing HTTPS requests - and only for requests to the hosts the Secret allows. An agent that dumps the environment or exfiltrates it never sees a usable token.
+`gh` reads `GH_TOKEN` inside the sandbox, but any code running there, including the agent itself and the tests of the repository it cloned, could read a real token passed as a plain environment variable. Instead, the example stores the token as a [Daytona Secret](https://www.daytona.com/docs/secrets) and attaches it to the sandbox by name:
 
-One Secret covers both `gh` and git. `gh` API calls send the token verbatim in an `Authorization` header to `api.github.com`. Git over HTTPS, through the credential helper that `gh auth setup-git` configures, sends it as Basic credentials to `github.com`; the proxy decodes them, substitutes the placeholder, and encodes them again (see [HTTP Basic Auth](https://www.daytona.com/docs/secrets#http-basic-auth)). No git configuration is needed: the sandbox already trusts the proxy's certificate.
+1. Before creating the sandbox, `.flue/secret.ts` looks up the project Secret `github-token`. Only if it does not exist yet, it creates it from `GITHUB_TOKEN`, allowed only for `api.github.com` and `github.com`. An existing Secret is never overwritten.
+2. The sandbox gets the Secret as `GH_TOKEN`, which holds an opaque placeholder (`dtns_...`), not the token.
+3. `gh` sends the placeholder in the `Authorization` header of its HTTPS requests to `api.github.com` (`gh api`, `gh issue view`, `gh pr create`). Git over HTTPS (`gh repo clone`, `git push`) gets it from the credential helper that `gh auth setup-git` configures and sends it as HTTP Basic credentials to `github.com`. Daytona's outbound proxy swaps in the real token in both cases, decoding and re-encoding Basic credentials (see [HTTP Basic Auth](https://www.daytona.com/docs/secrets#http-basic-auth)). A request to any other host never receives the real token. See [substitution scope](https://www.daytona.com/docs/secrets#substitution-scope); git over SSH is not covered.
 
-The Secret-based flow uses `daytona.v2` from the `@daytona/sdk` version this guide pins and a one-time Secret setup. Secrets are project-scoped. Your Daytona API key needs the `write:secrets` permission to create the Secret, and `write:sandboxes` plus `read:secrets` to attach it to a sandbox; older API keys may lack the secret permissions (the calls fail with 403), so create a new key in the [Daytona Dashboard](https://app.daytona.com/dashboard/keys) if needed.
+The example attaches an existing `github-token` Secret only if its allowed domains are exactly `api.github.com` and `github.com`, and stops otherwise, so the token can never reach a host that code in the sandbox controls. The allowed hosts don't limit what the token can do on GitHub: the sandbox can still clone, push, and open pull requests with the token's permissions.
 
-1. Create the Secret once for your project - in the [Daytona Dashboard](https://app.daytona.com/dashboard/secrets) (name `github-token`, allowed domains `api.github.com` and `github.com`) or with a one-off script (save as `create-secret.ts` and run `DAYTONA_API_KEY=... GITHUB_TOKEN=... npx tsx create-secret.ts`):
+To create the Secret yourself instead, for example with a `DAYTONA_API_KEY` that lacks `write:secrets`, open [Daytona Secrets](https://app.daytona.com/dashboard/secrets), create `github-token` with your GitHub token as its value and `api.github.com` and `github.com` as its only allowed domains, and leave `GITHUB_TOKEN` empty. A `DAYTONA_API_KEY` without `read:secrets` gets a `403` when the example looks up the Secret, before any sandbox is created (attaching the Secret needs that permission too); key permissions cannot change after creation, so create a new key in the [Daytona Dashboard](https://app.daytona.com/dashboard/keys).
 
-   ```typescript
-   import { Daytona } from '@daytona/sdk'
+To rotate the token, update the Secret's value in the dashboard. Changing `GITHUB_TOKEN` in `.env` does not update an existing Secret. With a key that has `write:secrets`, you can also [delete the Secret](https://www.daytona.com/docs/secrets#delete-a-secret) after the example's sandbox is gone and run the example again with the new `GITHUB_TOKEN`; without it, recreate the Secret in the dashboard instead.
 
-   async function main() {
-     const token = process.env.GITHUB_TOKEN
-     if (!token) throw new Error('GITHUB_TOKEN is not set')
+In a production app, create the Secret once (dashboard, `daytona secret set`, or an admin script) and let the service only attach it by name, so it never holds the raw token or `write:secrets`. This example creates it inline to keep the quickstart to one command.
 
-     const daytona = new Daytona()
-
-     // Used by gh API calls (api.github.com) and by git over HTTPS (github.com)
-     await daytona.v2.secrets.set('github-token', token, {
-       allowedDomains: ['api.github.com', 'github.com'],
-     })
-   }
-
-   main()
-   ```
-
-2. In `.flue/agents/bug-fix.ts`, swap the `GH_TOKEN` env var for the Secret, attached under the environment variable name `gh` reads. Keep the `gh auth setup-git` step as it is:
-
-   ```diff
-    const sandbox = await client.v2.create(image.id, {
-   -  env: { GH_TOKEN: githubToken },
-   +  secrets: [{ name: 'github-token', env: 'GH_TOKEN' }],
-      // Delete the sandbox after one hour, even if the teardown below never runs
-      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
-    })
-   ```
-
-3. The agent no longer needs the token at runtime: delete the `const githubToken = requireEnv(env, 'GITHUB_TOKEN')` line in `.flue/agents/bug-fix.ts`, and remove `GITHUB_TOKEN` from `.env`. Keep `ANTHROPIC_API_KEY` (or the key for your `MODEL`): Flue calls the model from your machine, not from the sandbox.
-
-Inside the sandbox, `env` now shows `GH_TOKEN=dtns_...`, yet everything still authenticates: `gh api`, `gh issue view`, and `gh pr create` send `GH_TOKEN` in an `Authorization` header to `api.github.com`, and `gh repo clone` and `git push` send it as Basic credentials to `github.com`. In both cases the proxy swaps in the real value at egress. Requests to any other host carry only the harmless placeholder. The allowed hosts don't limit what the token can do on GitHub: the sandbox can still clone, push, and open pull requests with the token's permissions. See the [Secrets documentation](https://www.daytona.com/docs/secrets#substitution-scope) for the full substitution scope.
-
-To skip the Secret, run the example unchanged with `GITHUB_TOKEN` in `.env`: simpler, but the token is then readable by any code executed in the sandbox.
+Keep `ANTHROPIC_API_KEY` (or the key for your `MODEL`) in `.env`: Flue calls the model from your machine, not from the sandbox.
 
 ## Getting Started
 
@@ -206,7 +179,8 @@ Use this for the best introspection into what the LLM is doing tool-by-tool; use
                 │                                                 │
    POST /run ──▶│  bug-fix.ts orchestrator                        │
                 │     │                                           │
-                │     ├─ create Daytona sandbox (GH_TOKEN env)    │
+                │     ├─ ensure the github-token Daytona Secret   │
+                │     ├─ create sandbox (Secret as GH_TOKEN)      │
                 │     ├─ install gh + setup-git auth              │
                 │     ├─ resolve token owner (gh api user)        │
                 │     ├─ gh repo clone <user-fork>                │
@@ -252,6 +226,7 @@ guides/typescript/flue/
 │   │   └── bug-fix.ts        # orchestrator: sandbox + setup + skill invocation
 │   ├── connectors/
 │   │   └── daytona.ts        # adapts Daytona SDK to Flue's SandboxFactory
+│   ├── secret.ts             # creates or checks the github-token Daytona Secret
 │   └── roles/
 │       └── test-driven-developer.md   # subagent persona (TDD principles)
 └── .agents/
@@ -272,6 +247,7 @@ A successful run against `vercel/ms` issue #284 produces output like this in the
 
 ```
 [bug-fix] target: your-username/your-fork#284 (model: anthropic/claude-sonnet-4-6)
+[bug-fix] Created Daytona Secret 'github-token' for api.github.com, github.com
 [bug-fix] sandbox ready (id: sbx_LJdqY73qpuc2EBgtHt5QCV-us-east-ash-1)
 [bug-fix] installing gh CLI in sandbox...
 [bug-fix] commits will be authored as Your Name <12345+your-username@users.noreply.github.com>
@@ -305,12 +281,13 @@ The HTTP response body returned to your `curl` is the structured result the agen
 }
 ```
 
-The PR (and the underlying commit) are authored under the GitHub account that owns your `GITHUB_TOKEN`. The agent resolves your login + numeric ID via `gh api user` at startup and sets `git config user.email` to the GitHub-recommended `<id>+<login>@users.noreply.github.com` noreply format, so the commit attaches to your profile.
+The PR (and the underlying commit) are authored under the GitHub account that owns the token in the `github-token` Secret. The agent resolves your login + numeric ID via `gh api user` at startup and sets `git config user.email` to the GitHub-recommended `<id>+<login>@users.noreply.github.com` noreply format, so the commit attaches to your profile.
 
 ## Common Issues
 
 - **`gh: command not found` after install**: the agent installs `gh` with `apt-get` if the sandbox image lacks it. If installation fails, create the sandbox from an [image](https://www.daytona.com/docs/images) that includes `gh` (or extend the install fallback in `bug-fix.ts`).
-- **`Failed to clone` errors**: make sure the `repo` payload field points at _your fork_ (e.g. `your-username/your-fork`), not the upstream, and that your `GITHUB_TOKEN` is a classic PAT with the `repo` scope.
+- **`Failed to clone` errors**: make sure the `repo` payload field points at _your fork_ (e.g. `your-username/your-fork`), not the upstream, and that the token in the `github-token` Secret is a classic PAT with the `repo` scope.
+- **`Failed to query GitHub user: gh: Bad credentials (HTTP 401)`**: the token in the `github-token` Secret is invalid, expired, or revoked. Update the Secret's value in the [Daytona Dashboard](https://app.daytona.com/dashboard/secrets); changing `GITHUB_TOKEN` in `.env` does not update an existing Secret.
 - **Test framework not detected**: the skill instructs the agent to read `package.json` and one existing test file. If the agent picks the wrong runner, tighten the Phase 1 instructions in `.agents/skills/bug-fix/SKILL.md`.
 - **PR not opened**: check that your fork has push protection disabled for branches matching `flue/*`, and that the token user is the fork owner.
 
