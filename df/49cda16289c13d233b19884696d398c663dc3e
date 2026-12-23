@@ -1,0 +1,36 @@
+typescript/kimi/kimi-cli/README.md
+  s_8eea5143db300e::t_753f1f8f00bc55 71
+  s_9bcdd70e7a1221::t_17aaf0c4f0df49 5-6,10,19,21,23-24,26,28,30,32-34,36,38,40,42,44,54,58,83
+typescript/kimi/kimi-cli/src/secret.ts
+  s_8eea5143db300e::t_647307b74bf316 1-79
+typescript/kimi/kimi-cli/.env.example
+  s_8eea5143db300e::t_bbd2e012b4f0e1 4-7
+typescript/kimi/kimi-cli/src/session.ts
+  s_8eea5143db300e::t_95918625327857 52
+typescript/kimi/kimi-cli/src/index.ts
+  s_8eea5143db300e::t_787bc0367b01af 10,23-29,53-56,65-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "df49cda16289c13d233b19884696d398c663dc3e",
+  "prompts": {},
+  "sessions": {
+    "s_8eea5143db300e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5c61da11ffeylPTKoWPquMRSC",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    },
+    "s_9bcdd70e7a1221": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5c618611ffe2Jb5a7cvd5H2Q3",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
