@@ -4,6 +4,7 @@
  */
 
 import { Daytona } from '@daytona/sdk'
+import type { ProcessHandle, Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
 import * as readline from 'readline'
 import Anthropic from '@anthropic-ai/sdk'
@@ -12,9 +13,38 @@ import Anthropic from '@anthropic-ai/sdk'
 dotenv.config()
 import { renderMarkdown, GREEN, RESET } from './utils'
 
+// Printed by the Developer Agent (src/coding_agent.py) when it is ready for the next task
+const TURN_END_MARKER = '__AGENT_TURN_END__'
+
 // Helper to print Project Manager messages in green
 function printPM(message: string) {
   console.log(`${GREEN}${message}${RESET}`)
+}
+
+// Stream the Developer Agent's output until it finishes the current task
+// Returns the cursor to resume the next task's stream from, and the collected output
+async function streamTurn(agent: ProcessHandle, cursor?: string): Promise<{ cursor: string; output: string }> {
+  let pending = ''
+  let output = ''
+  for await (const event of agent.streamLogs(cursor ? { cursor } : {})) {
+    if (event.type !== 'log') continue
+    if (event.frame.channel === 'stderr') {
+      process.stdout.write(renderMarkdown(event.frame.data)) // White (default) text for developer
+      output += event.frame.data
+      continue
+    }
+    pending += event.frame.data
+    let newline: number
+    while ((newline = pending.indexOf('\n')) !== -1) {
+      const line = pending.slice(0, newline)
+      pending = pending.slice(newline + 1)
+      // Resume the next task's stream after this frame
+      if (line === TURN_END_MARKER) return { cursor: event.cursor, output }
+      process.stdout.write(renderMarkdown(line) + '\n') // White (default) text for developer
+      output += line + '\n'
+    }
+  }
+  throw new Error('The Developer Agent process exited')
 }
 
 // Project Manager Agent - runs locally and manages the developer agent
@@ -22,11 +52,16 @@ class ProjectManagerAgent {
   private anthropic: Anthropic
   private conversationHistory: any[] = []
 
-  constructor(apiKey: string) {
+  constructor(
+    apiKey: string,
+    private sandbox: Sandbox,
+    private developer: ProcessHandle,
+    private cursor: string,
+  ) {
     this.anthropic = new Anthropic({ apiKey })
   }
 
-  async processUserRequest(userMessage: string, sandbox: any, ctx: any): Promise<void> {
+  async processUserRequest(userMessage: string): Promise<void> {
     // Add user message to conversation history
     this.conversationHistory.push({
       role: 'user',
@@ -81,7 +116,7 @@ When you're done with all tasks, say "TASK_COMPLETE" to finish.`,
         printPM('\n[Delegating to Developer Agent]...\n')
 
         // Get developer agent's response
-        const developerOutput = await this.runDeveloperAgent(developerTask, sandbox, ctx)
+        const developerOutput = await this.runDeveloperAgent(developerTask)
 
         // Feed developer's response back to Project Manager
         this.conversationHistory.push({
@@ -98,30 +133,19 @@ When you're done with all tasks, say "TASK_COMPLETE" to finish.`,
     }
   }
 
-  private async runDeveloperAgent(task: string, sandbox: any, ctx: any): Promise<string> {
-    let output = ''
-
+  private async runDeveloperAgent(task: string): Promise<string> {
     console.log('[Developer Agent] Starting task...\n')
 
-    const result = await sandbox.codeInterpreter.runCode(`coding_agent.run_query_sync(os.environ.get('PROMPT', ''))`, {
-      context: ctx,
-      envs: { PROMPT: task },
-      onStdout: (msg: any) => {
-        const rendered = renderMarkdown(msg.output)
-        process.stdout.write(rendered) // White (default) text for developer
-        output += msg.output
-      },
-      onStderr: (msg: any) => {
-        const rendered = renderMarkdown(msg.output)
-        process.stdout.write(rendered) // White (default) text for developer
-        output += msg.output
-      },
-    })
+    // Send the task to the Developer Agent as one JSON-encoded line
+    await this.developer.writeStdin(JSON.stringify(task) + '\n')
+    const { cursor, output } = await streamTurn(this.developer, this.cursor)
+    this.cursor = cursor
 
-    if (result.error) {
-      const errorMsg = `Error: ${result.error.value}`
-      console.error(errorMsg)
-      output += `\n${errorMsg}`
+    // Make the web services the Developer Agent started reachable through their preview URLs
+    // (private: the browser asks you to sign in to Daytona)
+    const { items: listeningPorts } = await this.sandbox.ports.list()
+    for (const port of listeningPorts) {
+      if (port === 80 || (port >= 3000 && port <= 9999)) await this.sandbox.ports.expose(port)
     }
 
     console.log('\n[Developer Agent] Task completed.\n')
@@ -158,45 +182,68 @@ async function main() {
   // Initialize the Daytona client
   const daytona = new Daytona({ apiKey: daytonaApiKey })
 
+  let sandbox: Sandbox | undefined
+  let exiting = false
+
+  // Reusable cleanup handler to delete the sandbox on exit
+  const cleanup = async () => {
+    exiting = true
+    try {
+      console.log('\nCleaning up...')
+      if (sandbox) await sandbox.delete()
+    } catch (e) {
+      console.error('Error deleting sandbox:', e)
+    } finally {
+      process.exit(0)
+    }
+  }
+
   try {
-    // Create a new Daytona sandbox for the Developer Agent
+    // Create a new Daytona sandbox for the Developer Agent from the default image,
+    // which has Python 3.12 and pip
     console.log('Creating Developer Agent sandbox...')
-    const sandbox = await daytona.v0.create({
-      envVars: {
+    sandbox = await daytona.v2.create({
+      env: {
         ANTHROPIC_API_KEY: sandboxApiKey,
       },
+      // Claude Code is memory intensive, so we reserve 4 GiB of memory and 1 core (2 vCPUs)
+      resources: { cpu: 1, memoryMib: 4096 },
+      // Delete the sandbox after one hour, even if the cleanup handler never runs
+      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
     })
+
+    // Register cleanup handler on process exit
+    process.once('SIGINT', cleanup)
 
     // Install the Claude Agent SDK for Developer Agent
     console.log('Installing Developer Agent SDK...')
-    await sandbox.process.executeCommand('python3 -m pip install claude-agent-sdk==0.1.16')
-
-    // Initialize the code interpreter and upload the coding agent script
-    console.log('Initializing Developer Agent...')
-    const ctx = await sandbox.codeInterpreter.createContext()
-    await sandbox.fs.uploadFile('src/coding_agent.py', '/tmp/coding_agent.py')
-    const previewLink = await sandbox.getPreviewLink(80)
-    await sandbox.codeInterpreter.runCode(`import os, coding_agent;`, {
-      context: ctx,
-      envs: { PREVIEW_URL: previewLink.url },
+    const install = await sandbox.exec('python3 -m pip install claude-agent-sdk==0.2.200', {
+      executionTimeoutSeconds: 300,
     })
+    if (install.exitCode !== 0) throw new Error('Error installing Developer Agent SDK: ' + install.stderr)
+
+    // Upload the coding agent script and start it as a background process
+    console.log('Initializing Developer Agent...')
+    await sandbox.fs.uploadFile('src/coding_agent.py', '/tmp/coding_agent.py')
+    const previewLink = await sandbox.ports.previewLink(80)
+    // Resolve the home directory of the sandbox user (root: /root)
+    const home = (await sandbox.exec('printf %s "$HOME"')).stdout
+    const developer = await sandbox.process.start('python3 -u /tmp/coding_agent.py', {
+      cwd: home,
+      env: { PREVIEW_URL: previewLink.url },
+      stdin: 'open',
+    })
+    const { cursor } = await streamTurn(developer)
 
     // Initialize the Project Manager Agent
     console.log('Initializing Project Manager Agent...')
-    const projectManager = new ProjectManagerAgent(process.env.ANTHROPIC_API_KEY as string)
+    const projectManager = new ProjectManagerAgent(process.env.ANTHROPIC_API_KEY as string, sandbox, developer, cursor)
 
     // Set up readline interface for user input
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
-    rl.on('SIGINT', async () => {
-      try {
-        console.log('\nCleaning up...')
-        await sandbox.delete()
-      } catch (e) {
-        console.error('Error deleting sandbox:', e)
-      } finally {
-        process.exit(0)
-      }
-    })
+
+    // Register cleanup handler on readline SIGINT
+    rl.once('SIGINT', cleanup)
 
     // Start the interactive prompt loop
     console.log('\n=== Two-Agent System Ready ===')
@@ -207,10 +254,17 @@ async function main() {
     while (true) {
       const prompt = await new Promise<string>((resolve) => rl.question('User: ', resolve))
       if (!prompt.trim()) continue
-      await projectManager.processUserRequest(prompt, sandbox, ctx)
+      await projectManager.processUserRequest(prompt)
     }
   } catch (error) {
+    // Deleting the sandbox in the cleanup handler ends a running task's stream
+    if (exiting) return
     console.error('An error occurred:', error)
+    try {
+      if (sandbox) await sandbox.delete()
+    } catch (e) {
+      console.error('Error deleting sandbox:', e)
+    }
     process.exit(1)
   }
 }
