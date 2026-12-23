@@ -2,6 +2,8 @@
 
 A headless coding agent powered by the open source [Goose](https://goose-docs.ai/) CLI running inside secure [Daytona sandboxes](https://www.daytona.io/), streaming its task output back to your terminal in real time.
 
+> Note: Your OpenAI API key never enters the sandbox. It is stored as a [Daytona Secret](#openai-api-key-as-a-daytona-secret), and the sandbox only gets a placeholder that Daytona replaces with the real key on requests to OpenAI.
+
 ## Features
 
 - **Secure sandbox execution:** The Goose CLI and any code it runs stay inside an isolated Daytona sandbox.
@@ -13,57 +15,29 @@ A headless coding agent powered by the open source [Goose](https://goose-docs.ai
 ## Prerequisites
 
 - Node.js 22.15 or newer
-- A Daytona API key from [Daytona Dashboard](https://app.daytona.com/dashboard/keys)
-- An OpenAI API key from [OpenAI Platform](https://platform.openai.com/api-keys)
 
-## Recommended: inject the key as a Daytona Secret
+## Environment Variables
 
-By default, this example passes the OpenAI key into the sandbox as a plain environment variable, so anything running inside the sandbox - including the agent itself - can read the raw key with `env`. We recommend a [Daytona Secret](https://www.daytona.com/docs/secrets) instead: it keeps the raw value out of the sandbox entirely. The environment variable holds only an opaque placeholder (`dtns_...`), and Daytona's outbound proxy substitutes the real value into HTTPS requests at egress - and only for requests to the hosts the Secret allows. An agent that dumps the environment or exfiltrates it never sees a usable key.
+To run this example, you need to set the following environment variables:
 
-The Secret-based flow uses `daytona.v2.secrets` and a one-time Secret setup. Secrets are project-scoped. Your Daytona API key needs the `write:secrets` permission to create the Secret, and `write:sandboxes` plus `read:secrets` to attach it to a sandbox; older API keys may lack the secret permissions (the calls fail with 403), so create a new key in the [Daytona Dashboard](https://app.daytona.com/dashboard/keys) if needed.
+- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.com/dashboard/keys). It needs the `write:sandboxes`, `delete:sandboxes` and `read:secrets` permissions, plus `write:secrets` if the example should create the Secret for you
+- `OPENAI_API_KEY`: Your OpenAI API key, used as Goose's model provider. Get it from [OpenAI Platform](https://platform.openai.com/api-keys). It is read only when the `openai-api-key` Daytona Secret does not exist yet, to create it; once the Secret exists, the key is not sent anywhere and you can remove it from `.env`. Leave it empty if you created the Secret in the Daytona Dashboard
 
-1. Create the Secret once for your project - in the [Daytona Dashboard](https://app.daytona.com/dashboard/secrets) (name `openai-api-key`, allowed domain `api.openai.com`) or with a one-off script: after the [Setup](#setup) steps below (`npm install`, and a `.env` with both keys), save the script as `create-secret.ts` next to `.env` and run `npx tsx create-secret.ts`:
+## OpenAI API key as a Daytona Secret
 
-   ```typescript
-   import { Daytona } from '@daytona/sdk'
-   import * as dotenv from 'dotenv'
+Goose reads `OPENAI_API_KEY` inside the sandbox, but any code running there, including the agent itself, could read a real key passed as a plain environment variable. Instead, the example stores the key as a [Daytona Secret](https://www.daytona.com/docs/secrets) and attaches it to the sandbox by name:
 
-   dotenv.config()
+1. Before creating the sandbox, `src/secret.ts` looks up the project Secret `openai-api-key`. Only if it does not exist yet, it creates it from `OPENAI_API_KEY`, allowed only for `api.openai.com`. An existing Secret is never overwritten.
+2. The sandbox gets the Secret as `OPENAI_API_KEY`, which holds an opaque placeholder (`dtns_...`), not the key. The `GOOSE_*` variables carry no credentials and stay plain environment variables.
+3. Goose sends the placeholder in the `Authorization` header of its HTTPS requests to `api.openai.com`, and Daytona's outbound proxy swaps in the real key. A request to any other host never receives the real key. The allowed domain does not limit OpenAI API operations or charges. See [substitution scope](https://www.daytona.com/docs/secrets#substitution-scope).
 
-   async function main() {
-     const value = process.env.SANDBOX_OPENAI_API_KEY
-     if (!value) throw new Error('SANDBOX_OPENAI_API_KEY is not set')
+The example attaches an existing `openai-api-key` Secret only if its allowed domains are exactly `api.openai.com`, and stops otherwise, so the key can never reach a host that code in the sandbox controls.
 
-     const daytona = new Daytona()
-     await daytona.v2.secrets.set('openai-api-key', value, {
-       allowedDomains: ['api.openai.com'], // the only host the real key may be sent to
-     })
-   }
+To create the Secret yourself instead, for example with a `DAYTONA_API_KEY` that lacks `write:secrets`, open [Daytona Secrets](https://app.daytona.com/dashboard/secrets), create `openai-api-key` with your OpenAI key as its value and `api.openai.com` as its only allowed domain, and leave `OPENAI_API_KEY` empty. A `DAYTONA_API_KEY` without `read:secrets` gets a `403` when the example looks up the Secret, before any sandbox is created (attaching the Secret needs that permission too); key permissions cannot change after creation, so create a new key in the [Daytona Dashboard](https://app.daytona.com/dashboard/keys).
 
-   main()
-   ```
+To rotate the key, update the Secret's value in the dashboard. Changing `OPENAI_API_KEY` in `.env` does not update an existing Secret. With a key that has `write:secrets`, you can also [delete the Secret](https://www.daytona.com/docs/secrets#delete-a-secret) after the example's sandbox is gone and run the example again with the new `OPENAI_API_KEY`; without it, recreate the Secret in the dashboard instead.
 
-2. In `src/index.ts`, swap the `OPENAI_API_KEY` env var for the Secret. `env` sets the name of the environment variable that holds the placeholder inside the sandbox, so Goose finds it as `OPENAI_API_KEY`. The other `GOOSE_*` variables carry no credentials and stay plain env vars:
-
-   ```diff
-    sandbox = await daytona.v2.create(image.id, {
-      env: {
-   -    OPENAI_API_KEY: process.env.SANDBOX_OPENAI_API_KEY,
-        GOOSE_PROVIDER: 'openai',
-        GOOSE_MODEL: 'gpt-4o',
-        GOOSE_MODE: 'auto',
-        GOOSE_DISABLE_KEYRING: '1',
-      },
-   +  secrets: [{ name: 'openai-api-key', env: 'OPENAI_API_KEY' }],
-      lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete' },
-    })
-   ```
-
-3. The example no longer needs the OpenAI key at runtime: delete the `SANDBOX_OPENAI_API_KEY` check at the top of `main()` in `src/index.ts`, and keep only `DAYTONA_API_KEY` in `.env`.
-
-Inside the sandbox, `env` now shows `OPENAI_API_KEY=dtns_...`, yet Goose still authenticates: it sends the key as the `Authorization` HTTPS request header to `api.openai.com`, where the proxy swaps in the real value. Substitution happens only in HTTPS requests toward allowed hosts - requests to any other host carry the harmless placeholder. See the [Secrets documentation](https://www.daytona.com/docs/secrets#substitution-scope) for the full substitution scope.
-
-To skip the Secret, run the example unchanged with `SANDBOX_OPENAI_API_KEY` in `.env`: simpler, but the key is then readable by any code executed in the sandbox.
+In a production app, create the Secret once (dashboard, `daytona secret set`, or an admin script) and let the service only attach it by name, so it never holds the raw key or `write:secrets`. This example creates it inline to keep the quickstart to one command.
 
 ## Setup
 
@@ -73,11 +47,11 @@ To skip the Secret, run the example unchanged with `SANDBOX_OPENAI_API_KEY` in `
    npm install
    ```
 
-2. Copy `.env.example` to `.env` and add your API keys (with the [recommended Daytona Secret](#recommended-inject-the-key-as-a-daytona-secret), `SANDBOX_OPENAI_API_KEY` is only needed once, to create the Secret):
+2. Copy `.env.example` to `.env` and add your API keys (see [Environment Variables](#environment-variables)):
 
    ```bash
    DAYTONA_API_KEY=your_daytona_key
-   SANDBOX_OPENAI_API_KEY=your_openai_key
+   OPENAI_API_KEY=your_openai_key
    ```
 
 ## Run
@@ -90,7 +64,7 @@ Then type a prompt at the `User:` prompt and watch the agent stream its work. Pr
 
 ## What's happening
 
-The script uses the Daytona v2 API (`daytona.v2`). The Goose installer unpacks a `.tar.bz2` archive and the default Daytona v2 sandbox image has no `bzip2`, so the script first registers the official `node:22-bookworm` image with `daytona.v2.images.pull()` (pulling the same reference again returns the image already registered); the image also gives the agent Python and Node.js. It creates a sandbox from that image with `OPENAI_API_KEY`, `GOOSE_PROVIDER=openai`, and `GOOSE_MODEL=gpt-4o` injected at create time, so Goose has a provider configured without ever running its interactive `goose configure` wizard. `GOOSE_MODE=auto` auto-approves tool calls so a turn never blocks on a confirmation prompt, and `GOOSE_DISABLE_KEYRING=1` makes Goose use file-based secret storage instead of a desktop keyring that doesn't exist in the sandbox. The sandbox gets a one-hour lifetime (`lifecyclePolicy`), after which Daytona deletes it even if the script never cleans up; raise `timeoutSeconds` in `src/index.ts` for longer sessions.
+The script uses the Daytona v2 API (`daytona.v2`). It first creates the `openai-api-key` Daytona Secret, or checks an existing one (see [OpenAI API key as a Daytona Secret](#openai-api-key-as-a-daytona-secret)). The Goose installer unpacks a `.tar.bz2` archive and the default Daytona v2 sandbox image has no `bzip2`, so the script first registers the official `node:22-bookworm` image with `daytona.v2.images.pull()` (pulling the same reference again returns the image already registered); the image also gives the agent Python and Node.js. It creates a sandbox from that image with the Secret attached as `OPENAI_API_KEY`, and `GOOSE_PROVIDER=openai` and `GOOSE_MODEL=gpt-4o` set at create time, so Goose has a provider configured without ever running its interactive `goose configure` wizard. `GOOSE_MODE=auto` auto-approves tool calls so a turn never blocks on a confirmation prompt, and `GOOSE_DISABLE_KEYRING=1` makes Goose use file-based secret storage instead of a desktop keyring that doesn't exist in the sandbox. The sandbox gets a one-hour lifetime (`lifecyclePolicy`), after which Daytona deletes it even if the script never cleans up; raise `timeoutSeconds` in `src/index.ts` for longer sessions.
 
 It installs Goose with the official install script, passing `CONFIGURE=false` so the installer skips its trailing interactive `goose configure` step (which would otherwise try to read from a controlling terminal that doesn't exist in the sandbox's exec environment and fail), and checks `goose --version` so a failed download stops the setup instead of hanging the first prompt. It then opens a single PTY for the whole conversation, running a shell in the sandbox user's home directory (`/root`), and runs `goose run --output-format stream-json --text "<prompt>"` for each turn, adding `--resume` once a turn has completed so Goose continues its most recent session. Each turn prints `Thinking...` while Goose starts up and reaches the model. `--output-format stream-json` emits newline-delimited JSON events that are parsed and printed live: assistant text streams as it arrives, tool calls (`toolRequest` blocks in assistant messages) print as `[tool] <name>: <argument>` the moment Goose makes them (the command for `shell`, the file path for file tools, or the relevant argument of other tools), and failed tool results (`toolResponse` blocks, which come back in user messages) print as `[tool error] ...`. Goose reports a turn's outcome with a `complete` event, or with an `error` event when the provider rejects the request (bad key, quota, etc.), which prints as `Failed: ...`. Each command is followed by a `printf` that reports Goose's exit code as one more JSON line, so a turn also ends when Goose exits without either event, for example on a setup error it prints as plain text. The sandbox is deleted automatically on exit.
 
@@ -100,6 +74,7 @@ Before the first turn, a Daytona-aware system prompt is sent via Goose's native 
 
 ````
 $ npm run start
+Created Daytona Secret 'openai-api-key' for api.openai.com
 Creating sandbox...
 Installing Goose CLI...
 Starting Goose CLI...
