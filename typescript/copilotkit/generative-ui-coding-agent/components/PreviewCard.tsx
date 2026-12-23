@@ -7,10 +7,12 @@ type Props = {
   status: string
   url?: string
   port?: number
+  error?: string
 }
 
-export function PreviewCard({ status, url, port }: Props) {
+export function PreviewCard({ status, url, port, error }: Props) {
   const ready = status === 'complete' && !!url
+  const failed = status === 'complete' && !!error
   const [reloadKey, setReloadKey] = useState(0)
   const [open, setOpen] = useState(false)
 
@@ -35,11 +37,11 @@ export function PreviewCard({ status, url, port }: Props) {
           fontSize: 13,
         }}
       >
-        <span style={{ color: ready ? '#16a34a' : '#2563eb', fontWeight: 600 }}>
-          {ready ? '●' : '…'}
+        <span style={{ color: ready ? '#16a34a' : failed ? '#dc2626' : '#2563eb', fontWeight: 600 }}>
+          {ready ? '●' : failed ? '✕' : '…'}
         </span>
         <span style={{ color: 'var(--fg)' }}>
-          {ready ? 'Live preview' : `Opening port ${port ?? '…'}…`}
+          {ready ? 'Live preview' : failed ? error : `Opening port ${port ?? '…'}…`}
         </span>
         {ready ? (
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 12, alignItems: 'center' }}>
@@ -76,7 +78,7 @@ export function PreviewCard({ status, url, port }: Props) {
           </span>
         )}
       </div>
-      <div style={{ padding: 12 }}>
+      <div style={{ padding: 12, display: failed ? 'none' : undefined }}>
         {ready ? (
           <iframe
             key={reloadKey}
