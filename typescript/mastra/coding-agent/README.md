@@ -6,6 +6,8 @@ An advanced Mastra template that provides a coding agent capable of planning, wr
 
 This template demonstrates how to build an AI coding assistant that can work with real development environments. The agent can create sandboxes, manage files and directories, execute code in multiple languages, and monitor development workflows - all within secure, isolated sandbox environments.
 
+This guide uses the Daytona v2 API (`daytona.v2`). The previous version of this example, which uses the v0 API (`daytona.v0`), is available [at commit f8e258c](https://github.com/daytona/guides/tree/f8e258c25bb30a223f9e431663bdb45c522804dd/typescript/mastra/coding-agent).
+
 ## Features
 
 - **Secure Code Execution**: Run Python, JavaScript, and TypeScript code in isolated sandboxes
@@ -19,7 +21,7 @@ This template demonstrates how to build an AI coding assistant that can work wit
 ## Prerequisites
 
 - Node.js 22.15 or higher
-- API key for Daytona ([Daytona](https://www.daytona.io/))
+- API key for Daytona ([Daytona Dashboard](https://app.daytona.com/dashboard/keys))
 - API key for your chosen model provider
 
 ## Setup
@@ -57,14 +59,25 @@ This template demonstrates how to build an AI coding assistant that can work wit
 This template supports any AI model provider through Mastra's model router. You can use models from:
 
 - **OpenAI**: `openai/gpt-4o-mini`, `openai/gpt-4o`
-- **Anthropic**: `anthropic/claude-sonnet-4-5-20250929`, `anthropic/claude-haiku-4-5-20250929`
+- **Anthropic**: `anthropic/claude-sonnet-4-6`, `anthropic/claude-haiku-4-5`
 - **Google**: `google/gemini-2.5-pro`, `google/gemini-2.0-flash-exp`
 - **Fireworks AI**: `fireworks-ai/accounts/fireworks/models/kimi-k2p6`, `fireworks-ai/accounts/fireworks/models/glm-5p2`
 - **Groq**: `groq/llama-3.3-70b-versatile`, `groq/llama-3.1-8b-instant`
 - **Cerebras**: `cerebras/llama-3.3-70b`
 - **Mistral**: `mistral/mistral-medium-2508`
 
-Set the `MODEL` environment variable in your `.env` file to your preferred model.
+Set the `MODEL` environment variable in your `.env` file to your preferred model. The model runs on your machine (in the Mastra server), so its API key stays in your local `.env` and never enters a sandbox.
+
+## Sandboxes
+
+The tools in `src/mastra/tools/daytona/` use the Daytona v2 API:
+
+- **Image:** The default Daytona image has no Node.js, so sandboxes run from the official `node:22-bookworm` image plus `python3-venv`, which the Python code interpreter needs. The image is defined in `src/mastra/tools/daytona/utils.ts` with `ImageBuilder`; the first `createSandbox` call builds it (about a minute), and later ones reuse it. If Daytona has removed the unused image in the meantime, the next call builds it again.
+- **Lifetime:** Nothing deletes the sandboxes the agent creates when a conversation ends, so each one is created with a lifecycle policy that deletes it one hour after creation (the sandboxes are never stopped or resumed, which would restart the countdown). Change `timeoutSeconds` in `createSandbox` in `src/mastra/tools/daytona/tools.ts` for longer sessions.
+- **Names:** Sandbox names may contain only letters, digits, `.`, `_` and `-` (not starting with `.`); the `createSandbox` tool rejects other names, and the agent can retry with a valid one. A name identifies a sandbox while it exists: creating one with the name of an existing sandbox returns that sandbox when the other options match, and fails otherwise.
+- **Paths:** The working directory is the sandbox user's home directory (`/root`). Relative paths in the file tools, `runCommand` and `runCode` resolve against it.
+- **Code runs:** Each `runCode` call runs in a fresh, isolated interpreter (`python`, `typescript` or `javascript`); `runCommand` waits for the command to finish (10 minutes by default).
+- **Services:** The agent is told to start servers in the background, bound to `0.0.0.0`, so a [Daytona preview URL](https://www.daytona.com/docs/preview) can reach them. Preview URLs are private and open in a browser after you sign in to Daytona; get one with `sandbox.ports.previewLink(port)`.
 
 ## Architecture
 
@@ -86,8 +99,7 @@ Complete toolkit for sandbox interaction with Daytona:
 
 **Sandbox Management:**
 
-- `createSandbox` - Initialize new isolated environments
-- Connection management with timeout handling
+- `createSandbox` - Initialize new isolated environments, deleted one hour after creation
 
 **Code Execution:**
 
@@ -109,7 +121,7 @@ Complete toolkit for sandbox interaction with Daytona:
 - `getFileInfo` - Get detailed file metadata
 - `checkFileExists` - Validate file existence for conditional logic
 - `getFileSize` - Monitor file sizes and track changes
-- `watchDirectory` - Live monitoring of file system changes
+- `watchDirectory` - Watch a directory for file changes for a set time (at most 2 minutes) and return them
 
 **Development Workflow:**
 
@@ -204,4 +216,4 @@ See the main project LICENSE file for details.
 ## References
 
 - [Mastra](https://mastra.ai/)
-- [Daytona](https://daytona.io)
+- [Daytona Documentation](https://www.daytona.com/docs)

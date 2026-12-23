@@ -5,19 +5,31 @@
 
 import { createTool } from '@mastra/core/tools'
 import z from 'zod'
-import { getDaytonaClient, getSandboxById, createFileUploadFormat, normalizeSandboxPath } from './utils'
-import { Sandbox, CreateSandboxBaseParams, CodeRunParams, DaytonaNotFoundError, CodeLanguage } from '@daytona/sdk/v0'
+import {
+  errorMessage,
+  getDaytonaClient,
+  getSandboxById,
+  getSandboxHome,
+  normalizeSandboxPath,
+  SANDBOX_IMAGE,
+} from './utils'
+import { DaytonaNotFoundError } from '@daytona/sdk'
 
 export const createSandbox = createTool({
   id: 'createSandbox',
   description: 'Create a sandbox',
   inputSchema: z.object({
-    name: z.string().optional().describe('Custom sandbox name'),
+    name: z
+      .string()
+      .regex(
+        /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$/,
+        'Use 1-128 letters, digits, ".", "_" or "-", not starting with "."',
+      )
+      .optional()
+      .describe(
+        'Custom sandbox name: 1-128 letters, digits, ".", "_" or "-", not starting with ".". Creating a sandbox with the name of one that still exists returns that sandbox if the other options match, and fails otherwise.',
+      ),
     labels: z.record(z.string()).optional().describe('Custom sandbox labels'),
-    language: z
-      .nativeEnum(CodeLanguage)
-      .default(CodeLanguage.PYTHON)
-      .describe('Language used for code execution. If not provided, default python context is used'),
     envVars: z.record(z.string()).optional().describe(`
       Custom environment variables for the sandbox.
       Used when executing commands and code in the sandbox.
@@ -33,23 +45,23 @@ export const createSandbox = createTool({
         error: z.string(),
       }),
     ),
-  execute: async ({ name, labels, language, envVars }) => {
+  execute: async ({ name, labels, envVars }) => {
     const daytona = getDaytonaClient()
     try {
-      const sandboxParams: CreateSandboxBaseParams = {
+      const sandbox = await daytona.v2.createFromBuild(SANDBOX_IMAGE, {
         name,
-        envVars,
+        env: envVars,
         labels,
-        language,
-      }
-      const sandbox: Sandbox = await daytona.v0.create(sandboxParams)
+        // Delete the sandbox one hour after creation, as nothing else cleans it up
+        lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
+      })
 
       return {
         sandboxId: sandbox.id,
       }
     } catch (e) {
       return {
-        error: JSON.stringify(e),
+        error: errorMessage(e),
       }
     }
   },
@@ -57,11 +69,15 @@ export const createSandbox = createTool({
 
 export const runCode = createTool({
   id: 'runCode',
-  description: 'Run code in a sandbox',
+  description:
+    'Run code in a sandbox. Each run starts in a fresh interpreter, so no variables carry over between runs.',
   inputSchema: z.object({
     sandboxId: z.string().describe('The sandboxId for the sandbox to run the code'),
     code: z.string().describe('The code to run in the sandbox'),
-    argv: z.array(z.string()).optional().describe('Command line arguments to pass to the code.'),
+    language: z
+      .enum(['python', 'typescript', 'javascript'])
+      .default('python')
+      .describe('Language of the code. If not provided, python is used'),
     envs: z.record(z.string()).optional().describe('Custom environment variables for code execution.'),
     timeoutSeconds: z.number().optional().describe(`
           Maximum time in seconds to wait for execution to complete
@@ -71,29 +87,37 @@ export const runCode = createTool({
     .object({
       exitCode: z.number().describe('The exit code from the code execution'),
       stdout: z.string().optional().describe('The standard output from the code execution'),
+      stderr: z.string().optional().describe('The standard error output from the code execution'),
+      error: z.string().optional().describe('The exception raised by the code, if any'),
     })
     .or(
       z.object({
         error: z.string().describe('The error from a failed execution'),
       }),
     ),
-  execute: async ({ sandboxId, code, argv, envs, timeoutSeconds }, context) => {
+  execute: async ({ sandboxId, code, language, envs, timeoutSeconds }, context) => {
     try {
       const sandbox = await getSandboxById(sandboxId)
+      const home = await getSandboxHome(sandbox)
 
-      const codeRunParams = new CodeRunParams()
-      codeRunParams.argv = argv ?? []
-      codeRunParams.env = envs ?? {}
-
-      const execution = await sandbox.process.codeRun(code, codeRunParams, timeoutSeconds)
+      // An isolated interpreter starts clean for every run and accepts env per run
+      const execution = await sandbox.runCode(code, {
+        language,
+        isolated: true,
+        cwd: home,
+        env: envs ?? {},
+        timeoutSeconds,
+      })
 
       return {
-        exitCode: execution.exitCode,
-        stdout: execution.result,
+        exitCode: execution.process.exitCode ?? -1,
+        stdout: execution.logs.stdout,
+        stderr: execution.logs.stderr || undefined,
+        error: execution.error ? `${execution.error.name}: ${execution.error.value}` : undefined,
       }
     } catch (e) {
       return {
-        error: JSON.stringify(e),
+        error: errorMessage(e),
       }
     }
   },
@@ -119,10 +143,9 @@ export const readFile = createTool({
   execute: async ({ sandboxId, path }, context) => {
     try {
       const sandbox = await getSandboxById(sandboxId)
-      const normalizedPath = normalizeSandboxPath(path)
+      const normalizedPath = normalizeSandboxPath(await getSandboxHome(sandbox), path)
 
-      const fileBuffer = await sandbox.fs.downloadFile(normalizedPath)
-      const fileContent = fileBuffer.toString('utf-8')
+      const fileContent = await sandbox.fs.readText(normalizedPath)
 
       return {
         content: fileContent,
@@ -130,7 +153,7 @@ export const readFile = createTool({
       }
     } catch (e) {
       return {
-        error: JSON.stringify(e),
+        error: errorMessage(e),
       }
     }
   },
@@ -157,10 +180,9 @@ export const writeFile = createTool({
   execute: async ({ sandboxId, path, content }, context) => {
     try {
       const sandbox = await getSandboxById(sandboxId)
-      const normalizedPath = normalizeSandboxPath(path)
+      const normalizedPath = normalizeSandboxPath(await getSandboxHome(sandbox), path)
 
-      const fileToUpload = [createFileUploadFormat(content, normalizedPath)]
-      await sandbox.fs.uploadFiles(fileToUpload)
+      await sandbox.fs.writeText(normalizedPath, content)
 
       return {
         success: true,
@@ -168,7 +190,7 @@ export const writeFile = createTool({
       }
     } catch (e) {
       return {
-        error: JSON.stringify(e),
+        error: errorMessage(e),
       }
     }
   },
@@ -201,12 +223,17 @@ export const writeFiles = createTool({
   execute: async ({ sandboxId, files }, context) => {
     try {
       const sandbox = await getSandboxById(sandboxId)
+      const home = await getSandboxHome(sandbox)
       files = files.map((file) => ({
         ...file,
-        path: normalizeSandboxPath(file.path),
+        path: normalizeSandboxPath(home, file.path),
       }))
 
-      await sandbox.fs.uploadFiles(files.map((file) => createFileUploadFormat(file.data, file.path)))
+      const encoder = new TextEncoder()
+      const result = await sandbox.fs.writeMany(
+        Object.fromEntries(files.map((file) => [file.path, encoder.encode(file.data)])),
+      )
+      if (result.errors.length > 0) throw new Error(`Some files could not be written: ${result.errors.join('; ')}`)
 
       return {
         success: true,
@@ -214,7 +241,7 @@ export const writeFiles = createTool({
       }
     } catch (e) {
       return {
-        error: JSON.stringify(e),
+        error: errorMessage(e),
       }
     }
   },
@@ -248,9 +275,9 @@ export const listFiles = createTool({
   execute: async ({ sandboxId, path }, context) => {
     try {
       const sandbox = await getSandboxById(sandboxId)
-      const normalizedPath = normalizeSandboxPath(path ?? '/')
+      const normalizedPath = normalizeSandboxPath(await getSandboxHome(sandbox), path ?? '/')
 
-      const fileList = await sandbox.fs.listFiles(normalizedPath)
+      const { items: fileList } = await sandbox.fs.list(normalizedPath)
 
       const basePath = normalizedPath.endsWith('/') ? normalizedPath.slice(0, -1) : normalizedPath
 
@@ -264,7 +291,7 @@ export const listFiles = createTool({
       }
     } catch (e) {
       return {
-        error: JSON.stringify(e),
+        error: errorMessage(e),
       }
     }
   },
@@ -290,13 +317,13 @@ export const deleteFile = createTool({
   execute: async ({ sandboxId, path }, context) => {
     try {
       const sandbox = await getSandboxById(sandboxId)
-      const normalizedPath = normalizeSandboxPath(path)
+      const normalizedPath = normalizeSandboxPath(await getSandboxHome(sandbox), path)
 
       // Check if the path is a directory
-      const fileInfo = await sandbox.fs.getFileDetails(normalizedPath)
+      const fileInfo = await sandbox.fs.stat(normalizedPath)
       const isDirectory = fileInfo.isDir
 
-      await sandbox.fs.deleteFile(normalizedPath, isDirectory)
+      await sandbox.fs.remove(normalizedPath, { recursive: isDirectory })
 
       return {
         success: true,
@@ -304,7 +331,7 @@ export const deleteFile = createTool({
       }
     } catch (e) {
       return {
-        error: JSON.stringify(e),
+        error: errorMessage(e),
       }
     }
   },
@@ -330,9 +357,9 @@ export const createDirectory = createTool({
   execute: async ({ sandboxId, path }, context) => {
     try {
       const sandbox = await getSandboxById(sandboxId)
-      const normalizedPath = normalizeSandboxPath(path)
+      const normalizedPath = normalizeSandboxPath(await getSandboxHome(sandbox), path)
 
-      await sandbox.fs.createFolder(normalizedPath, '755')
+      await sandbox.fs.mkdir(normalizedPath, { mode: '0755' })
 
       return {
         success: true,
@@ -340,7 +367,7 @@ export const createDirectory = createTool({
       }
     } catch (e) {
       return {
-        error: JSON.stringify(e),
+        error: errorMessage(e),
       }
     }
   },
@@ -372,9 +399,9 @@ export const getFileInfo = createTool({
   execute: async ({ sandboxId, path }, context) => {
     try {
       const sandbox = await getSandboxById(sandboxId)
-      const normalizedPath = normalizeSandboxPath(path)
+      const normalizedPath = normalizeSandboxPath(await getSandboxHome(sandbox), path)
 
-      const fileInfo = await sandbox.fs.getFileDetails(normalizedPath)
+      const fileInfo = await sandbox.fs.stat(normalizedPath)
 
       return {
         group: fileInfo.group,
@@ -388,7 +415,7 @@ export const getFileInfo = createTool({
       }
     } catch (e) {
       return {
-        error: JSON.stringify(e),
+        error: errorMessage(e),
       }
     }
   },
@@ -415,10 +442,10 @@ export const checkFileExists = createTool({
   execute: async ({ sandboxId, path }, context) => {
     try {
       const sandbox = await getSandboxById(sandboxId)
-      const normalizedPath = normalizeSandboxPath(path)
+      const normalizedPath = normalizeSandboxPath(await getSandboxHome(sandbox), path)
 
       try {
-        const fileInfo = await sandbox.fs.getFileDetails(normalizedPath)
+        const fileInfo = await sandbox.fs.stat(normalizedPath)
         return {
           exists: true,
           path: normalizedPath,
@@ -434,7 +461,7 @@ export const checkFileExists = createTool({
       }
     } catch (e) {
       return {
-        error: JSON.stringify(e),
+        error: errorMessage(e),
       }
     }
   },
@@ -466,9 +493,9 @@ export const getFileSize = createTool({
   execute: async ({ sandboxId, path, humanReadable }, context) => {
     try {
       const sandbox = await getSandboxById(sandboxId)
-      const normalizedPath = normalizeSandboxPath(path)
+      const normalizedPath = normalizeSandboxPath(await getSandboxHome(sandbox), path)
 
-      const fileInfo = await sandbox.fs.getFileDetails(normalizedPath)
+      const fileInfo = await sandbox.fs.stat(normalizedPath)
 
       let humanReadableSize: string | undefined
 
@@ -492,7 +519,7 @@ export const getFileSize = createTool({
       }
     } catch (e) {
       return {
-        error: JSON.stringify(e),
+        error: errorMessage(e),
       }
     }
   },
@@ -501,12 +528,17 @@ export const getFileSize = createTool({
 export const watchDirectory = createTool({
   id: 'watchDirectory',
   description:
-    '⚠️ NOT SUPPORTED - This tool is currently not supported in the sandbox environment. Do not use this tool.',
+    'Watch a directory in the sandbox for file changes for a while, then return the changes. The call returns only when the watch period ends, so run it together with the tool calls that change the files.',
   inputSchema: z.object({
     sandboxId: z.string().describe('The sandboxId for the sandbox to watch directory in'),
     path: z.string().describe('The directory path to watch for changes'),
     recursive: z.boolean().default(false).describe('Whether to watch subdirectories recursively'),
-    watchDuration: z.number().describe('How long to watch for changes in milliseconds (default 30 seconds)'),
+    watchDuration: z
+      .number()
+      .min(1)
+      .max(120_000)
+      .default(30_000)
+      .describe('How long to watch for changes in milliseconds (default 30 seconds, at most 2 minutes)'),
   }),
   outputSchema: z
     .object({
@@ -527,9 +559,44 @@ export const watchDirectory = createTool({
         error: z.string().describe('The error from a failed directory watch'),
       }),
     ),
-  execute: async () => {
-    return {
-      error: 'Directory watching is currently not supported in the sandbox environment.',
+  execute: async ({ sandboxId, path, recursive, watchDuration }) => {
+    try {
+      const sandbox = await getSandboxById(sandboxId)
+      const normalizedPath = normalizeSandboxPath(await getSandboxHome(sandbox), path)
+
+      const events: { type: string; name: string; timestamp: string }[] = []
+      const watch = await sandbox.fs.watchDir(
+        normalizedPath,
+        (event) => {
+          events.push({ type: event.type, name: event.name, timestamp: new Date(event.timestampMs).toISOString() })
+        },
+        { recursive },
+      )
+      // Watch for the requested time, unless the watch ends early (for example when its connection drops)
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const ended = await Promise.race([
+        new Promise<'timeout'>((resolve) => {
+          timer = setTimeout(() => resolve('timeout'), watchDuration)
+        }),
+        watch.waitForExit().then((error) => error ?? new Error('the watch ended early')),
+      ])
+      clearTimeout(timer)
+      if (ended !== 'timeout') {
+        return {
+          error: `Directory watch stopped after ${events.length} event(s): ${errorMessage(ended)}`,
+        }
+      }
+      await watch.stop()
+
+      return {
+        watchStarted: true,
+        path: normalizedPath,
+        events,
+      }
+    } catch (e) {
+      return {
+        error: errorMessage(e),
+      }
     }
   },
 })
@@ -548,7 +615,9 @@ export const runCommand = createTool({
     timeoutSeconds: z
       .number()
       .optional()
-      .describe('Maximum time in seconds to wait for the command to complete. 0 means wait indefinitely.'),
+      .describe(
+        'Maximum time in seconds to wait for the command to complete. If not specified, the command can run for up to 10 minutes. 0 means wait indefinitely.',
+      ),
     captureOutput: z.boolean().default(true).describe('Whether to capture stdout and stderr output'),
   }),
   outputSchema: z
@@ -556,6 +625,7 @@ export const runCommand = createTool({
       success: z.boolean().describe('Whether the command executed successfully'),
       exitCode: z.number().describe('The exit code of the command'),
       stdout: z.string().describe('The standard output from the command'),
+      stderr: z.string().describe('The standard error output from the command'),
       command: z.string().describe('The command that was executed'),
       executionTime: z.number().describe('How long the command took to execute in milliseconds'),
     })
@@ -567,22 +637,28 @@ export const runCommand = createTool({
   execute: async ({ sandboxId, command, envs, workingDirectory, timeoutSeconds, captureOutput }, context) => {
     try {
       const sandbox = await getSandboxById(sandboxId)
+      const home = await getSandboxHome(sandbox)
 
       const startTime = Date.now()
-      const response = await sandbox.process.executeCommand(command, workingDirectory, envs ?? {}, timeoutSeconds)
+      const response = await sandbox.exec(command, {
+        cwd: workingDirectory ? normalizeSandboxPath(home, workingDirectory) : home,
+        env: envs ?? {},
+        executionTimeoutSeconds: timeoutSeconds ?? 600,
+      })
 
       const executionTime = Date.now() - startTime
 
       return {
         success: response.exitCode === 0,
-        exitCode: response.exitCode,
-        stdout: captureOutput ? response.result : '',
+        exitCode: response.exitCode ?? -1,
+        stdout: captureOutput ? response.stdout : '',
+        stderr: captureOutput ? response.stderr : '',
         command,
         executionTime,
       }
     } catch (e) {
       return {
-        error: JSON.stringify(e),
+        error: errorMessage(e),
       }
     }
   },
