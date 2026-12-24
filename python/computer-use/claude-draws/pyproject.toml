@@ -4,11 +4,12 @@ version = "0.1.0"
 description = "Let Claude draw on a canvas sketchpad in a Daytona sandbox desktop"
 requires-python = ">=3.10"
 dependencies = [
-    "daytona-claude-toolsets>=1,<2",
+    # 2.x is the first major on the Daytona v2 API.
+    "daytona-claude-toolsets>=2,<3",
     # `draw.py` imports `daytona` itself, so it is declared here rather than relied on as a
-    # transitive dependency. 2.1.0 lies inside the `>=2,<3` range `daytona-claude-toolsets` 1.x
-    # requires, so the two cannot disagree.
-    "daytona[v0-sdk]==2.1.0",
+    # transitive dependency. 2.19.0 lies inside the `>=2.19,<3` range `daytona-claude-toolsets`
+    # 2.x requires, so the two cannot disagree.
+    "daytona==2.19.0",
     # Floor: the first release that ships `anthropic.tools.computer` (computer_toolset_20260801).
     "anthropic>=1.12.0",
 ]
