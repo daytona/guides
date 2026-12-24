@@ -3,27 +3,38 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { BetaComputerConfirmContext } from '@anthropic-ai/sdk/helpers/beta/toolsets'
 import { DaytonaComputer } from '@daytona/claude-toolsets'
-import type { Sandbox } from '@daytona/sdk/v0'
-import { randomInt } from 'node:crypto'
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { Daytona } from '@daytona/sdk'
+import { ImageBuilder, type Sandbox } from '@daytona/sdk/v2'
+import { stat, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 const PAINT_HTML = fileURLToPath(new URL('../paint.html', import.meta.url))
 
+// Daytona's default image has no Chromium, so the sandbox boots that image with Chromium added.
+// It is built once per project, on the first run, and reused after that.
+const IMAGE_NAME = 'claude-draws-chromium'
+const IMAGE = ImageBuilder.fromRegistry(
+  'docker.io/daytonaio/sandbox@sha256:e468231b6d2dff3375910e1d8f0b62f88a8af94ab7079fe230c85eff79852621',
+).runCommands(
+  'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends chromium fonts-liberation && rm -rf /var/lib/apt/lists/*',
+)
+
 // Paths inside the sandbox. The profile doubles as HOME for the scrubbed Chromium environment.
-const REMOTE_DIR = '/tmp/claude-draws'
+const REMOTE_DIR = '/root/claude-draws'
 const REMOTE_HTML = `${REMOTE_DIR}/paint.html`
-const PROFILE = '/tmp/claude-draws-profile'
+const PROFILE = `${REMOTE_DIR}/profile`
 const CHROMIUM = 'chromium'
-const SESSION_ID = 'claude-draws-chromium'
+const PROCESS_TAG = 'claude-draws'
+// The X display the sandbox desktop runs on.
+const DISPLAY = ':99'
 
 // The desktop size the sandbox boots with, and the window Chromium opens at.
 const WIDTH = 1280
-const HEIGHT = 800
+const HEIGHT = 720
 
 // The task names swatches rather than relying on positions because the palette scrolls horizontally.
-const TASK = `The screen shows a sketchpad web app called Paint, already open and maximized. Draw in it with the mouse.
+const TASK = `The screen shows a sketchpad web app called Paint, already open and full screen. Draw in it with the mouse.
 
 How the app works:
 
@@ -35,7 +46,7 @@ How to work:
 
 1. Take a screenshot first and find the toolbar and the palette.
 2. Choose colors by NAME, never by position. Scroll the palette sideways until the swatch whose label you want is visible, then click that swatch. The readout in the top toolbar then shows the selected color name, so you can confirm the click landed before you draw.
-3. Draw only in the middle band of the screen, roughly 120 to 620 pixels from the top. The floating toolbar and palette sit outside that band and will swallow clicks meant for the canvas.
+3. Draw only in the middle band of the screen, roughly 100 to 550 pixels from the top. The floating toolbar and palette sit outside that band and will swallow clicks meant for the canvas.
 4. Drag the mouse to draw freehand. Hold shift and click to draw a straight line from the last point you drew to the point you click, so shift-clicks chain into a polyline.
 
 What to draw, a simple sunset over water:
@@ -52,10 +63,6 @@ function confirm(context: BetaComputerConfirmContext): boolean {
   return true
 }
 
-function shellQuote(value: string): string {
-  return `'${value.replaceAll("'", `'"'"'`)}'`
-}
-
 function positiveInteger(name: string, fallback: number): number {
   const raw = process.env[name]
   if (raw === undefined) return fallback
@@ -66,38 +73,26 @@ function positiveInteger(name: string, fallback: number): number {
   return value
 }
 
-async function uploadSketchpad(sandbox: Sandbox): Promise<void> {
-  await sandbox.process.executeCommand(
-    `mkdir -p -m 700 ${shellQuote(REMOTE_DIR)} ${shellQuote(PROFILE)}`,
-  )
-  await sandbox.fs.uploadFile(await readFile(PAINT_HTML), REMOTE_HTML)
+/** The id of the Chromium image, built first if the project does not have it yet. */
+async function chromiumImage(daytona: Daytona): Promise<string> {
+  // Building again with the same name and recipe returns the image that is already there.
+  const image = await daytona.v2.images.build(IMAGE, { name: IMAGE_NAME })
+  if (image.status === 'ready') return image.id
+  console.log(`building the image ${IMAGE_NAME} (first run only, under a minute)`)
+  return (await daytona.v2.images.get(image.id, { wait: 'ready', timeoutSeconds: 900 })).id
 }
 
-async function readChromiumLog(sandbox: Sandbox): Promise<string> {
-  try {
-    const result = await sandbox.process.executeCommand(
-      `tail -n 40 ${shellQuote(`${PROFILE}/chromium.log`)}`,
-      undefined,
-      undefined,
-      10,
-    )
-    if (result.exitCode !== 0) {
-      return `<could not read the log: tail exited ${result.exitCode}>`
-    }
-    return result.result.trim() || '<log is empty>'
-  } catch (error) {
-    return `<could not read the log: ${String(error)}>`
-  }
+async function uploadSketchpad(sandbox: Sandbox): Promise<void> {
+  await sandbox.fs.mkdir(REMOTE_DIR, { mode: '0700' })
+  await sandbox.fs.mkdir(PROFILE, { mode: '0700' })
+  await sandbox.fs.uploadFile(PAINT_HTML, REMOTE_HTML)
 }
 
 async function launchChromium(sandbox: Sandbox): Promise<void> {
-  const port = randomInt(20_000, 40_000)
   const flags = [
-    '--remote-debugging-address=127.0.0.1',
-    `--remote-debugging-port=${port}`,
     `--user-data-dir=${PROFILE}`,
     `--window-size=${WIDTH},${HEIGHT}`,
-    '--start-maximized',
+    '--kiosk',
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-background-networking',
@@ -106,53 +101,36 @@ async function launchChromium(sandbox: Sandbox): Promise<void> {
     '--disable-extensions',
     '--disable-sync',
     '--password-store=basic',
-    '--disable-features=BackForwardCache',
-    // Chromium's own sandbox cannot start as root, and as the sandbox's regular user it needs
-    // unprivileged user namespaces, which Daytona sandboxes don't allow. The Daytona sandbox
-    // is the isolation either way.
+    // Chromium's own sandbox cannot start as root, the sandbox's only user. The Daytona sandbox
+    // is the isolation.
     '--no-sandbox',
     `--app=file://${REMOTE_HTML}`,
   ]
-  const environment = [
-    `HOME=${PROFILE}`,
-    'PATH=/usr/local/bin:/usr/bin:/bin',
-    'LANG=C.UTF-8',
-    'DISPLAY=:0',
-  ]
-  const command = [
-    'env -i',
-    ...environment.map(shellQuote),
-    shellQuote(CHROMIUM),
-    ...flags.map(shellQuote),
-    `>${shellQuote(`${PROFILE}/chromium.log`)} 2>&1`,
-  ].join(' ')
+  const environment = [`HOME=${PROFILE}`, 'PATH=/usr/local/bin:/usr/bin:/bin', 'LANG=C.UTF-8', `DISPLAY=${DISPLAY}`]
+  // A background process: Chromium runs until the sandbox is deleted.
+  const chromium = await sandbox.process.start(
+    { argv: ['env', '-i', ...environment, CHROMIUM, ...flags] },
+    { tag: PROCESS_TAG },
+  )
 
-  await sandbox.process.createSession(SESSION_ID)
-  await sandbox.process.executeSessionCommand(SESSION_ID, { command, runAsync: true })
-
+  // The window takes the page's title once the sketchpad has loaded.
   const deadline = Date.now() + 60_000
-  const probe = `curl -sf --max-time 2 -o /dev/null http://127.0.0.1:${port}/json/version`
   while (Date.now() < deadline) {
-    const remainingSeconds = Math.max(1, Math.ceil((deadline - Date.now()) / 1000))
-    const result = await sandbox.process.executeCommand(
-      probe,
-      undefined,
-      undefined,
-      remainingSeconds,
-    )
-    if (result.exitCode === 0) return
+    const { windows } = await sandbox.computerUse.display.windows()
+    if (windows.some((window) => window.title.startsWith('Paint'))) return
+    if ((await chromium.get()).state === 'terminal') break
     await sleep(500)
   }
 
-  throw new Error(
-    `Chromium did not start in the sandbox. Last lines of ${PROFILE}/chromium.log:\n${await readChromiumLog(sandbox)}`,
-  )
+  const log = await chromium.logs({ limit: 40 })
+  const output = log.items.map((frame) => frame.data).join('').trim() || '<no output>'
+  throw new Error(`Chromium did not open the sketchpad. Its output:\n${output}`)
 }
 
 async function saveScreenshot(sandbox: Sandbox, outputPath: string): Promise<void> {
-  const screenshot = await sandbox.computerUse.screenshot.takeFullScreen(false)
-  if (!screenshot.screenshot) throw new Error('The sandbox returned an empty final screenshot')
-  await writeFile(outputPath, Buffer.from(screenshot.screenshot, 'base64'))
+  const { screenshot } = await sandbox.computerUse.screen.screenshot()
+  if (!screenshot) throw new Error('The sandbox returned an empty final screenshot')
+  await writeFile(outputPath, Buffer.from(screenshot, 'base64'))
   console.log(`screenshot: ${outputPath}`)
 }
 
@@ -167,7 +145,14 @@ async function main(): Promise<void> {
 
   const client = new Anthropic()
   const maxIterations = positiveInteger('MAX_TURNS', 120)
-  const computer = await DaytonaComputer.create({ confirm, resolution: [WIDTH, HEIGHT] })
+  // Closing the Daytona client is optional in Node: it does not keep the process alive.
+  const daytona = new Daytona()
+  const computer = await DaytonaComputer.create({
+    confirm,
+    daytona,
+    createParams: { image: await chromiumImage(daytona) },
+    resolution: [WIDTH, HEIGHT],
+  })
   try {
     console.log(`sandbox ${computer.sandbox.id}, screen ${computer.width}x${computer.height}`)
     await uploadSketchpad(computer.sandbox)
@@ -178,7 +163,7 @@ async function main(): Promise<void> {
     let outputTokens = 0
     let turns = 0
     const runner = client.beta.messages.toolRunner({
-      model: process.env.MODEL ?? 'claude-sonnet-5-5',
+      model: process.env.MODEL ?? 'claude-sonnet-5-6',
       max_tokens: 4096,
       max_iterations: maxIterations,
       tools: [computer],
