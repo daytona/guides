@@ -89,6 +89,8 @@ To use a paid provider such as Anthropic instead of the free models, keep the ke
    +  secrets: [{ name: 'anthropic-api-key', env: 'ANTHROPIC_API_KEY' }],
       // Delete the sandbox after one hour, even if the cleanup handler never runs
       lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
+    })
+    sandbox = await creating
    ```
 
 3. In `src/server.ts`, select an Anthropic model in the OpenCode config:
