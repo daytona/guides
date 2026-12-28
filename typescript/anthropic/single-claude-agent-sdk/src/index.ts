@@ -81,20 +81,20 @@ async function main() {
   }
 
   let sandbox: Sandbox | undefined
-  let exiting = false
+  let exiting: Promise<void> | undefined
 
-  // Reusable cleanup handler to delete the sandbox on exit
-  const cleanup = async () => {
-    exiting = true
-    try {
-      console.log('\nCleaning up...')
-      if (sandbox) await sandbox.delete()
-    } catch (e) {
-      console.error('Error deleting sandbox:', e)
-    } finally {
-      process.exit(0)
-    }
-  }
+  // Cleanup handler: deletes the sandbox, then exits. However often it is called, it deletes
+  // the sandbox once and exits only after the delete has finished.
+  const cleanup = (exitCode = 0) =>
+    (exiting ??= (async () => {
+      try {
+        console.log('\nCleaning up...')
+        if (sandbox) await sandbox.delete()
+      } catch (e) {
+        console.error('Error deleting sandbox:', e)
+      }
+      process.exit(exitCode)
+    })())
 
   try {
     // Create a new Daytona sandbox from the default image, which has Python 3.12 and pip
@@ -108,8 +108,9 @@ async function main() {
       lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
     })
 
-    // Register cleanup handler on process exit
-    process.once('SIGINT', cleanup)
+    // Register the cleanup handler for Ctrl+C, kill and a closed terminal. The handlers stay
+    // registered, so a repeated signal cannot end the process while the sandbox is being deleted.
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => cleanup())
 
     // Install the Claude Agent SDK
     console.log('Installing Agent SDK...')
@@ -134,22 +135,22 @@ async function main() {
     // Set up readline interface for user input
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
 
-    // Register cleanup handler on readline SIGINT
-    rl.once('SIGINT', cleanup)
+    // Register cleanup handler on readline SIGINT (Ctrl+C in a terminal)
+    rl.on('SIGINT', () => cleanup())
 
-    // Start the interactive prompt loop
+    // Start the interactive prompt loop; it ends when stdin closes (Ctrl+D or the end of piped input)
     console.log('Press Ctrl+C at any time to exit.')
-    while (true) {
-      const prompt = await new Promise<string>((resolve) => rl.question('User: ', resolve))
-      if (!prompt.trim()) continue
-      cursor = await processPrompt(prompt, sandbox, agent, cursor)
+    rl.setPrompt('User: ')
+    rl.prompt()
+    for await (const prompt of rl) {
+      if (prompt.trim()) cursor = await processPrompt(prompt, sandbox, agent, cursor)
+      rl.prompt()
     }
+    await cleanup()
   } catch (error) {
     // Deleting the sandbox in the cleanup handler ends a running turn's stream
-    if (exiting) return
-    console.error(error)
-    if (sandbox) await sandbox.delete()
-    process.exit(1)
+    if (!exiting) console.error(error)
+    await cleanup(1)
   }
 }
 
