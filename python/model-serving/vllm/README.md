@@ -121,7 +121,7 @@ The default model is public, so this section is optional. For a gated or private
 
 Inside the sandbox, `env` shows `HF_TOKEN=dtn_secret_...`, yet Hugging Face downloads still authenticate: `huggingface_hub` sends the token as an HTTPS `Authorization` header to `huggingface.co`, where the proxy swaps in the real value. The allowlist stays that small on purpose: `huggingface.co` only serves the authenticated resolve/metadata requests and then redirects the actual file downloads to CDN hosts, with a short-lived signature embedded in the redirect URL itself. The client drops the `Authorization` header on that cross-host redirect, so neither the token nor the placeholder ever travels to the CDNs - no CDN hosts need to be allowlisted, and downloads work unchanged. Substitution happens only in HTTPS request headers toward allowed hosts - a request to any other host never receives the real token, and the proxy may reject it. See the [Secrets documentation](https://www.daytona.io/docs/en/secrets/) for the full substitution scope.
 
-Creating a Secret needs the `manage:secrets` permission (the dashboard, or an API key that has it). The `DAYTONA_API_KEY` the script runs with only needs `write:sandboxes` to attach an existing Secret.
+Creating a Secret needs the `manage:secrets` permission (the dashboard, or an API key that has it). The `DAYTONA_API_KEY` the script runs with only needs `write:sandboxes` to attach an existing Secret. Secret names are not an access boundary: a key with `write:sandboxes` can attach any Secret in the organization, so keep Secrets that only some services may use in a separate organization.
 
 ## Configuration
 

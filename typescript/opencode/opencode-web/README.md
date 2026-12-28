@@ -83,7 +83,7 @@ OpenCode works with [over 75 LLM providers](https://opencode.ai/docs/providers/)
    main()
    ```
 
-   Then remove `ANTHROPIC_API_KEY` from `.env` again. Secrets are project-scoped. Creating a Secret needs a Daytona API key with the `write:secrets` permission; running the example needs `write:sandboxes` and `read:secrets` to attach it. Keys created before Secrets were available lack these permissions and get a `403` - create a new key in the [Daytona Dashboard](https://app.daytona.com/dashboard/keys).
+   Then remove `ANTHROPIC_API_KEY` from `.env` again. Secrets are project-scoped. Creating a Secret needs a Daytona API key with the `write:secrets` permission; running the example needs `write:sandboxes` and `read:secrets` to attach it. Keys created before Secrets were available lack these permissions and get a `403` - create a new key in the [Daytona Dashboard](https://app.daytona.com/dashboard/keys). Secret names are not an access boundary: a key with `write:sandboxes` and `read:secrets` can attach any Secret in the project, so keep Secrets that only some services may use in a separate project.
 
 2. In `src/index.ts`, attach the Secret under the environment variable name OpenCode reads:
 
