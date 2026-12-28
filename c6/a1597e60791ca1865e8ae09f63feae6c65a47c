@@ -1,0 +1,19 @@
+typescript/anchor/cloud-browser/README.md
+  s_9d6b9cced3cf7e::t_86a91d838138d7 67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c6a1597e60791ca1865e8ae09f63feae6c65a47c",
+  "prompts": {},
+  "sessions": {
+    "s_9d6b9cced3cf7e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d4329d81cffesP1S4eZI65bqox",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
