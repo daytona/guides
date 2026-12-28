@@ -30,9 +30,15 @@ async function main() {
   // called, it cleans up once and exits only after the sandbox delete has finished.
   const cleanup = (exitCode = 0) =>
     (exiting ??= (async () => {
+      console.log('\nCleaning up...')
+      // Restoring the terminal must not keep the sandbox from being deleted, so each step
+      // catches its own errors
       try {
-        console.log('\nCleaning up...')
         if (session) await session.cleanup()
+      } catch (e) {
+        console.error('Error during cleanup:', e)
+      }
+      try {
         // On a signal during sandbox creation, wait for the sandbox, then delete it.
         const created = sandbox ?? (await creating?.catch(() => undefined))
         if (created) await created.delete()
