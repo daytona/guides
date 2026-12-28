@@ -1,0 +1,71 @@
+python/computer-use/claude-draws/README.md
+  s_f86ffc3bfd0078::t_edcbec8888bd0d 12,66,93,100-101
+python/computer-use/claude-draws/draw.py
+  s_f86ffc3bfd0078::t_d891eefc81b1df 31-32,235-237
+python/computer-use/claude-draws/pyproject.toml
+  s_f86ffc3bfd0078::t_5286601788e289 7-8
+python/computer-use/openai-computer-use/.env.example
+  s_f86ffc3bfd0078::t_f4896c7c5fc026 8
+python/computer-use/openai-computer-use/README.md
+  s_f86ffc3bfd0078::t_fe5e889388c980 7-9,22,27-29,35-41,45,56-61,64-66,72-88,99-100
+python/computer-use/openai-computer-use/main.py
+  s_f86ffc3bfd0078::t_f702cb1e57e4f0 4,12-13,18-27,36,53,72-119,125,129-133,164
+typescript/amp/amp-sdk/src/index.ts
+  s_f86ffc3bfd0078::t_446cec9ae5daeb 43-69,79,87,118,161-162,164-167,172,174,178-179
+typescript/cognition/devin-cli/README.md
+  s_f86ffc3bfd0078::t_d4f8b4df3cf657 53
+typescript/cognition/devin-cli/src/index.ts
+  s_f86ffc3bfd0078::t_a6fbbc65a97ebe 25,27,29-32,34-47,49-56,63,69,101-102,106-109,113,115
+typescript/computer-use/claude-draws/README.md
+  s_f86ffc3bfd0078::t_3d0d55160ec255 12,64,93,100-101
+typescript/computer-use/claude-draws/package-lock.json
+  s_f86ffc3bfd0078::t_7edbe9120ceaee 12,401-403
+typescript/computer-use/claude-draws/package.json
+  s_f86ffc3bfd0078::t_cad140f8cfa871 16
+typescript/computer-use/claude-draws/src/draw.ts
+  s_f86ffc3bfd0078::t_c8a0585ab872ba 5,7,150-153,157
+typescript/gemini/gemini-cli/README.md
+  s_f86ffc3bfd0078::t_bdae7a939c27cd 68
+typescript/gemini/gemini-cli/src/index.ts
+  s_f86ffc3bfd0078::t_bfea5432dafd82 34,36,38-50,52-59,71,80,93-94,98-101,105,107
+typescript/goose/goose-cli/README.md
+  s_f86ffc3bfd0078::t_c15c7275da2475 69
+typescript/goose/goose-cli/src/index.ts
+  s_f86ffc3bfd0078::t_2570d4a1d34baa 34,36-51,53-60,78,92,173-174,178-181,186,188
+typescript/kimi/kimi-cli/README.md
+  s_f86ffc3bfd0078::t_7c6b42e0b64ed9 75
+typescript/kimi/kimi-cli/src/index.ts
+  s_f86ffc3bfd0078::t_bbf8305ff89040 34,36,38-50,52-59,71,83,110-111,115-118,122,124
+typescript/kiro/kiro-cli/README.md
+  s_f86ffc3bfd0078::t_57990a0b353f95 52
+typescript/kiro/kiro-cli/src/index.ts
+  s_f86ffc3bfd0078::t_913c0648df749a 25,27,29-32,34-47,49-56,66,72,99-100,104-107,111,113
+typescript/letta-code/README.md
+  s_f86ffc3bfd0078::t_40cc9c0b37c593 75
+typescript/letta-code/src/index.ts
+  s_f86ffc3bfd0078::t_0dffccad46123c 49,68-94,103,116,169-170,172-175,180,182
+typescript/openai/codex-sdk/README.md
+  s_f86ffc3bfd0078::t_198e472ccddc5c 69
+typescript/openai/codex-sdk/src/index.ts
+  s_f86ffc3bfd0078::t_c37a0e3502b099 64-87,94,101,137-138,140,142-146,148,150-152
+typescript/opencode/opencode-sdk/README.md
+  s_f86ffc3bfd0078::t_6079689d962fe1 55,88,93-94
+typescript/opencode/opencode-sdk/src/index.ts
+  s_f86ffc3bfd0078::t_e612e7a9ef6de3 26-27,29-49,56,61,76,78-83,85-91,93,95,97-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0c957b55571477d7ec810a4efbc7b1df1e940c56",
+  "prompts": {},
+  "sessions": {
+    "s_f86ffc3bfd0078": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d6259bc14ffecBpC8DmRY6hnUW",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
