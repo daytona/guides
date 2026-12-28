@@ -1,0 +1,29 @@
+typescript/anchor/cloud-browser/src/secret.ts
+  s_9d6b9cced3cf7e::t_bc6bebac367a9d 2-61
+  s_9d6b9cced3cf7e::t_31a637a29733a7 1
+  s_9d6b9cced3cf7e::t_dd33c446e090e9 62-64
+typescript/anchor/cloud-browser/.env.example
+  s_9d6b9cced3cf7e::t_9ae2beb773b992 4-5
+typescript/anchor/cloud-browser/README.md
+  s_9d6b9cced3cf7e::t_d5cf25fef185f9 9,26-27,29,31,33,35-39,41,43,45,47,49,67,71-75,77
+typescript/anchor/cloud-browser/sandbox/browse.ts
+  s_9d6b9cced3cf7e::t_b5ee733e882762 8,24
+typescript/anchor/cloud-browser/src/index.ts
+  s_9d6b9cced3cf7e::t_530f8b928909bf 12,38-46,76-77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1498225ad52c3e4a348ce2a019a40196f5c36e2f",
+  "prompts": {},
+  "sessions": {
+    "s_9d6b9cced3cf7e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d4329d81cffesP1S4eZI65bqox",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
