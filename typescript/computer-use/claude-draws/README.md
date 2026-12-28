@@ -9,7 +9,7 @@ This guide uses the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) (`d
 ## What you will build
 
 - A sandbox desktop at 1280x720, created and deleted by `DaytonaComputer` from the [`@daytona/claude-toolsets`](https://www.npmjs.com/package/@daytona/claude-toolsets) package.
-- A sandbox image with Chromium, `claude-draws-chromium`, built in your Daytona project on the first run and reused after that.
+- A sandbox image with Chromium from `chromiumImage` in `@daytona/claude-toolsets`, built in your Daytona project on the first run and reused after that.
 - A self-contained HTML sketchpad, `paint.html`, uploaded into the sandbox and opened full screen in Chromium, with no tab strip, omnibox or desktop panels in the way.
 - A drawing loop where `client.beta.messages.toolRunner` hands the computer toolset to the model, which takes screenshots, scrolls the color palette, picks swatches by name, and draws with the mouse.
 - An unattended `confirm` callback that logs every action the model takes and approves it, because the desktop is a throwaway sandbox.
@@ -61,7 +61,7 @@ Environment variables:
 2. Watch the run in your terminal. Lines in brackets show the tool calls the model asks for, then each action as it runs (`[confirm]`), and the model's text:
 
    ```text
-   building the image claude-draws-chromium (first run only, under a minute)
+   getting the Chromium image (the first run in a project builds it, about a minute)
    sandbox sbx_MJVXNRGDyWiF…, screen 1280x720
    sketchpad open at file:///root/claude-draws/paint.html; handing the desktop to the model
    [screenshot] {}
@@ -72,8 +72,6 @@ Environment variables:
    …
    [confirm] left_click {"coordinate":[1216,640]}
    ```
-
-   The first line only appears on the first run in a Daytona project.
 
 3. The last lines total what the drawing loop cost, summed over every assistant turn:
 
@@ -92,15 +90,15 @@ Model-driven GUI runs are not deterministic: the same prompt will not produce th
 
 ## The sandbox
 
-- **Image:** Daytona's default image has no Chromium (its desktop comes with Firefox). The script builds `claude-draws-chromium`, the default image plus Debian's `chromium` and fonts, with `ImageBuilder` and passes it to `DaytonaComputer` as `createParams.image`. The first run builds it, which takes under a minute; later runs reuse it. The Python version of this example builds the same image under the same name, so the two share it. To remove it, delete it in the [Daytona Dashboard](https://app.daytona.com/dashboard); the next run builds it again.
+- **Image:** Daytona's default image has no Chromium (its desktop comes with Firefox). `chromiumImage(daytona)` from `@daytona/claude-toolsets` returns an image that adds Debian's `chromium` and fonts to Daytona's current default image, and the script passes it to `DaytonaComputer` as `createParams.image`. The first run in a project builds it, which takes about a minute; later runs reuse it, and when Daytona changes its default image the next run builds a new one. The package's `DaytonaBrowser` and the Python version of this example use the same image. To remove it, delete it in the [Daytona Dashboard](https://app.daytona.com/dashboard); the next run builds it again.
 - **Lifetime:** `DaytonaComputer` creates the sandbox and deletes it when the run ends. If the script is killed before that, Daytona deletes the sandbox after 15 idle minutes (and after one day in any case). Every sandbox it creates has the label `created-by=daytona-claude-toolsets`.
 - **Desktop:** the desktop runs at 1280x720. The script finds its X display (`:99` today) from the socket in `/tmp/.X11-unix` instead of assuming a number. Daytona v2 desktops run at 1024x768, 1280x720 or 1920x1080. Chromium opens in kiosk mode, so the page covers the whole screen.
 - **Paths:** the sandbox user is `root`. The sketchpad goes to `/root/claude-draws/paint.html`, and Chromium keeps its profile in `/root/claude-draws/profile`.
 
 ## What changed for v2
 
-- `@daytona/claude-toolsets` 3.x and `@daytona/sdk` 2.19.0 (were 2.x and 2.1.0).
-- The sandbox boots the `claude-draws-chromium` image, because the v2 default image has no Chromium.
+- `@daytona/claude-toolsets` 3.1 or later and `@daytona/sdk` 2.19.0 (were 2.x and 2.1.0).
+- The sandbox boots the Chromium image from `chromiumImage`, because the v2 default image has no Chromium.
 - The desktop is 1280x720 instead of 1280x800, and the drawing band in `TASK` moved to 100 to 550 pixels from the top.
 - Chromium runs in kiosk mode on the desktop's X display, which the script looks up (`:99` on v2; v0 used a maximized window on `:0`), started with `sandbox.process.start` instead of an async process session. The script waits for the "Paint" window instead of Chromium's debugging port, so Chromium no longer opens a debugging port.
 - Files live under `/root` (was `/tmp`), uploaded with `sandbox.fs.uploadFile`.
