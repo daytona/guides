@@ -6,7 +6,7 @@ This example runs your code in a [Daytona](https://www.daytona.com) sandbox and 
 
 Setup follows the [Anchor Daytona integration](https://docs.anchorbrowser.io/integrations/sandboxes/daytona).
 
-> Note: By default, this example passes your Anchor API key into the sandbox as an environment variable, where any code running in the sandbox can read it. We recommend [injecting the key as a Daytona Secret](#recommended-inject-the-key-as-a-daytona-secret) instead.
+> Note: Your Anchor API key never enters the sandbox. It is stored as a [Daytona Secret](#anchor-api-key-as-a-daytona-secret), and the sandbox only gets a placeholder that Daytona replaces with the real key on requests to Anchor.
 
 ## Features
 
@@ -23,62 +23,30 @@ Setup follows the [Anchor Daytona integration](https://docs.anchorbrowser.io/int
 
 ## Environment Variables
 
-- `DAYTONA_API_KEY`: Required for Daytona sandboxes. Get it from the [Daytona Dashboard](https://app.daytona.com/dashboard/keys).
-- `ANCHOR_API_KEY`: Required for the Anchor cloud browser. Get it from the [Anchor Dashboard](https://app.anchorbrowser.io). With the [recommended Daytona Secret](#recommended-inject-the-key-as-a-daytona-secret), it is only used once to create the Secret; otherwise the example passes it into the sandbox.
+- `DAYTONA_API_KEY`: Required for Daytona sandboxes. Get it from the [Daytona Dashboard](https://app.daytona.com/dashboard/keys). It needs the `write:sandboxes`, `delete:sandboxes` and `read:secrets` permissions, plus `write:secrets` if the example should create the Secret for you
+- `ANCHOR_API_KEY`: Your Anchor API key, needed for the Anchor cloud browser. Get it from the [Anchor Dashboard](https://app.anchorbrowser.io). It is read only when the `anchor-api-key` Daytona Secret does not exist yet, to create it; once the Secret exists, the key is not sent anywhere and you can remove it from `.env`. Leave it empty if you created the Secret in the Daytona Dashboard
 
-Create a `.env` file in this directory with those variables. The host aliases `ANCHORBROWSER_API_KEY` to the same value inside the sandbox. The SDK reads `ANCHORBROWSER_API_KEY`. Without that alias, session and task calls return 401 even when `ANCHOR_API_KEY` is set.
+Copy `.env.example` to `.env` and fill in these variables.
 
-## Recommended: inject the key as a Daytona Secret
+## Anchor API key as a Daytona Secret
 
-By default, this example passes the Anchor key into the sandbox as a plain environment variable, so anything running inside the sandbox can read the raw key with `env`. We recommend a [Daytona Secret](https://www.daytona.com/docs/secrets) instead: it keeps the raw value out of the sandbox entirely. The environment variable holds only an opaque placeholder (`dtns_...`), and Daytona's outbound proxy substitutes the real value into outgoing HTTPS requests, and only for requests to the hosts the Secret allows. Code that dumps the environment or exfiltrates it never sees a usable key.
+The Anchor SDK reads `ANCHORBROWSER_API_KEY` inside the sandbox, but any code running there, including `browse.ts` and its npm dependencies, could read a real key passed as a plain environment variable. Instead, the example stores the key as a [Daytona Secret](https://www.daytona.com/docs/secrets) and attaches it to the sandbox by name:
 
-The Secret covers both ways the sandbox uses the key. The SDK sends it in the `anchor-api-key` header to `api.anchorbrowser.io`. `agentTask` also connects Playwright to the session over CDP, a WebSocket over HTTPS to `connect.anchorbrowser.io` with the key in the URL's query string (`?apiKey=...`). The proxy substitutes placeholders in the request line and query string as well as in headers and bodies, so both hosts go on the Secret's allowed domains.
+1. Before creating the sandbox, `src/secret.ts` looks up the project Secret `anchor-api-key`. Only if it does not exist yet, it creates it from `ANCHOR_API_KEY`, allowed only for `api.anchorbrowser.io` and `connect.anchorbrowser.io`. An existing Secret is never overwritten.
+2. The sandbox gets the Secret as `ANCHORBROWSER_API_KEY`, which holds an opaque placeholder (`dtns_...`), not the key. `ANCHOR_API_KEY` is not set in the sandbox.
+3. The SDK sends the placeholder two ways, and Daytona's outbound proxy swaps in the real key in both:
+   - In the `anchor-api-key` header of its HTTPS requests to `api.anchorbrowser.io`, which create the session, run the task, and delete the session.
+   - In the query string of the CDP URL that `agentTask` connects Playwright to, `wss://connect.anchorbrowser.io?apiKey=...&sessionId=...`. The proxy substitutes placeholders anywhere in an HTTPS request, including its query string, and covers the HTTP upgrade handshake that opens the WebSocket. (Anchor's Daytona page advises against `agentTask` with a Secret because the Daytona v0 API substitutes headers only; this example runs on v2.)
 
-The Secret-based flow uses `daytona.v2` from the `@daytona/sdk` version this guide pins and a one-time Secret setup. Secrets are project-scoped. Your Daytona API key needs the `write:secrets` permission to create the Secret, and `write:sandboxes` plus `read:secrets` to attach it to a sandbox; older API keys may lack the secret permissions (the calls fail with 403), so create a new key in the [Daytona Dashboard](https://app.daytona.com/dashboard/keys) if needed.
+   A request to any other host never receives the real key. See [substitution scope](https://www.daytona.com/docs/secrets#substitution-scope). The live view (`live.anchorbrowser.io`) opens in your browser, not from the sandbox, so it needs no key.
 
-1. Create the Secret once for your project - in the [Daytona Dashboard](https://app.daytona.com/dashboard/secrets) (name `anchor-api-key`, allowed domains `api.anchorbrowser.io` and `connect.anchorbrowser.io`) or with a one-off script: after `npm install` and a `.env` with both keys, save the script as `create-secret.ts` next to `.env` and run `npx tsx create-secret.ts`:
+The example attaches an existing `anchor-api-key` Secret only if its allowed domains are exactly `api.anchorbrowser.io` and `connect.anchorbrowser.io`, and stops otherwise, so the key can never reach a host that code in the sandbox controls. The allowed hosts don't limit what the key can do at Anchor: the sandbox can still create and delete Anchor sessions billed to it.
 
-   ```typescript
-   import { Daytona } from '@daytona/sdk'
-   import * as dotenv from 'dotenv'
+To create the Secret yourself instead, for example with a `DAYTONA_API_KEY` that lacks `write:secrets`, open [Daytona Secrets](https://app.daytona.com/dashboard/secrets), create `anchor-api-key` in the project where the example creates its sandbox, with your Anchor key as its value and `api.anchorbrowser.io` and `connect.anchorbrowser.io` as its only allowed domains, and leave `ANCHOR_API_KEY` empty. A `DAYTONA_API_KEY` without `read:secrets` gets a `403` when the example looks up the Secret, before any sandbox is created (attaching the Secret needs that permission too); key permissions cannot change after creation, so create a new key in the [Daytona Dashboard](https://app.daytona.com/dashboard/keys).
 
-   dotenv.config()
+To rotate the key, update the Secret's value in the dashboard. Changing `ANCHOR_API_KEY` in `.env` does not update an existing Secret. With a key that has `delete:secrets` and `write:secrets`, you can also [delete the Secret](https://www.daytona.com/docs/secrets#delete-a-secret) after the example's sandbox is gone and run the example again with the new `ANCHOR_API_KEY`; without them, recreate the Secret in the dashboard instead.
 
-   async function main() {
-     const value = process.env.ANCHOR_API_KEY
-     if (!value) throw new Error('ANCHOR_API_KEY is not set')
-
-     const daytona = new Daytona()
-     await daytona.v2.secrets.set('anchor-api-key', value, {
-       // The API, and the CDP connection that agentTask opens
-       allowedDomains: ['api.anchorbrowser.io', 'connect.anchorbrowser.io'],
-     })
-   }
-
-   main()
-   ```
-
-2. In `src/index.ts`, swap the two env vars for the Secret, attached under the environment variable name the Anchor SDK reads. A Secret is attached under one variable per sandbox, and `sandbox/browse.ts` only reads `ANCHORBROWSER_API_KEY`:
-
-   ```diff
-    sandbox = await daytona.v2.create(image.id, {
-   -  env: {
-   -    ANCHOR_API_KEY: anchorApiKey,
-   -    // Alias the name the SDK reads, so session and task calls authenticate
-   -    // even when a script does not call setConfig or pass api_key.
-   -    ANCHORBROWSER_API_KEY: anchorApiKey,
-   -  },
-   +  secrets: [{ name: 'anchor-api-key', env: 'ANCHORBROWSER_API_KEY' }],
-      // Delete the sandbox after one hour, even if the cleanup handler never runs
-      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
-    })
-   ```
-
-3. The example no longer needs the Anchor key at runtime: delete the `const anchorApiKey = requireEnv('ANCHOR_API_KEY')` line at the top of `main()` in `src/index.ts`, and keep only `DAYTONA_API_KEY` in `.env`.
-
-Inside the sandbox, `env` now shows `ANCHORBROWSER_API_KEY=dtns_...`, yet the session, the task, and the browser connection still authenticate. Substitution happens only in HTTPS requests toward allowed hosts; requests to any other host carry the harmless placeholder. Allowed hosts can still be called with the key, so the sandbox can create and delete Anchor sessions billed to it. See the [Secrets documentation](https://www.daytona.com/docs/secrets#substitution-scope) for the full substitution scope.
-
-To skip the Secret, run the example unchanged with `ANCHOR_API_KEY` in `.env`: simpler, but the key is then readable by any code executed in the sandbox.
+In a production app, create the Secret once (dashboard, `daytona secret set`, or an admin script) and let the service only attach it by name, so it never holds the raw key or `write:secrets`. This example creates it inline to keep the quickstart to one command.
 
 ## Getting Started
 
@@ -96,16 +64,17 @@ To skip the Secret, run the example unchanged with `ANCHOR_API_KEY` in `.env`: s
    npm run start
    ```
 
-The script prints a live view URL while the task runs. Open it to watch the remote Anchor session. That stream is not the Daytona sandbox desktop.
+The first run prints `Created Daytona Secret 'anchor-api-key' for api.anchorbrowser.io, connect.anchorbrowser.io`; later runs reuse that Secret. The script prints a live view URL while the task runs. Open it to watch the remote Anchor session. That stream is not the Daytona sandbox desktop.
 
 ## How It Works
 
-1. A Daytona sandbox is created from the official `node:22-bookworm` image with `ANCHOR_API_KEY` and `ANCHORBROWSER_API_KEY` (or, with the [recommended Secret](#recommended-inject-the-key-as-a-daytona-secret), the `anchor-api-key` Secret as `ANCHORBROWSER_API_KEY`). A lifecycle policy deletes the sandbox one hour after it was created, even if the script never gets to clean up.
-2. `anchorbrowser` is installed in `anchor` in the sandbox user's home directory (`/root/anchor`, the app directory, not globally). `npm install -g` is not importable from the project.
-3. `browse.ts` creates one Anchor session, runs `agentTask`, and deletes the session.
-4. The sandbox is deleted, also when you stop the script with Ctrl+C.
+1. The `anchor-api-key` Daytona Secret is created, or an existing one is checked (see [Anchor API key as a Daytona Secret](#anchor-api-key-as-a-daytona-secret)).
+2. A Daytona sandbox is created from the official `node:22-bookworm` image with the Secret attached as `ANCHORBROWSER_API_KEY`. A lifecycle policy deletes the sandbox one hour after it was created, even if the script never gets to clean up.
+3. `anchorbrowser` is installed in `anchor` in the sandbox user's home directory (`/root/anchor`, the app directory, not globally). `npm install -g` is not importable from the project.
+4. `browse.ts` creates one Anchor session, runs `agentTask`, and deletes the session.
+5. The sandbox is deleted, also when you stop the script with Ctrl+C.
 
-The CDP URL that `agentTask` connects to carries the API key in its query string. The script never prints it. Closing Playwright only disconnects from the session, so the script calls `Sessions.deleteSession` before it exits. If the process dies first, the session timeouts still end it (`max_duration` 30 minutes, `idle_timeout` 10 minutes). See [Session Timeout](https://docs.anchorbrowser.io/advanced/session-timeout).
+The CDP URL that `agentTask` connects to carries the key's placeholder in its query string, not the key. The script never prints it. Closing Playwright only disconnects from the session, so the script calls `Sessions.deleteSession` before it exits. If the process dies first, the session timeouts still end it (`max_duration` 30 minutes, `idle_timeout` 10 minutes). See [Session Timeout](https://docs.anchorbrowser.io/advanced/session-timeout).
 
 ## Egress
 

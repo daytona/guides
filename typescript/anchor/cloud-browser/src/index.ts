@@ -9,6 +9,7 @@ import * as dotenv from 'dotenv'
 import * as path from 'path'
 
 dotenv.config()
+import { ensureSecret, SECRET_NAME } from './secret'
 
 function requireEnv(name: string): string {
   const value = process.env[name]
@@ -32,9 +33,17 @@ async function runChecked(sandbox: Sandbox, cwd: string, command: string, timeou
 
 async function main() {
   const daytonaApiKey = requireEnv('DAYTONA_API_KEY')
-  const anchorApiKey = requireEnv('ANCHOR_API_KEY')
 
   const daytona = new Daytona({ apiKey: daytonaApiKey })
+
+  // Store the Anchor key as a Daytona Secret; the sandbox only ever gets a placeholder for it
+  try {
+    await ensureSecret(daytona, process.env.ANCHOR_API_KEY)
+  } catch (error) {
+    console.error(`Error: ${error instanceof Error ? error.message : error}`)
+    process.exit(1)
+  }
+
   let sandbox: Sandbox | undefined
   let cleanupPromise: Promise<void> | undefined
 
@@ -64,12 +73,8 @@ async function main() {
     // The script in the sandbox needs Node.js and npm, so the sandbox runs from the official Node.js image
     const image = await daytona.v2.images.pull('node:22-bookworm')
     sandbox = await daytona.v2.create(image.id, {
-      env: {
-        ANCHOR_API_KEY: anchorApiKey,
-        // Alias the name the SDK reads, so session and task calls authenticate
-        // even when a script does not call setConfig or pass api_key.
-        ANCHORBROWSER_API_KEY: anchorApiKey,
-      },
+      // ANCHORBROWSER_API_KEY holds a placeholder; Daytona's proxy swaps in the real key on requests to the Anchor hosts
+      secrets: [{ name: SECRET_NAME, env: 'ANCHORBROWSER_API_KEY' }],
       // Delete the sandbox after one hour, even if the cleanup handler never runs
       lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
     })
