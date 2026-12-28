@@ -4,7 +4,7 @@
 
 This example runs an [OpenAI Codex](https://chatgpt.com/features/codex) agent inside a Daytona sandbox. You can interact with the agent via the CLI to run automations, build apps, and launch web apps or services using [Daytona preview URLs](https://www.daytona.com/docs/preview).
 
-> Note: By default, this example passes your OpenAI API key into the sandbox environment, where any code executed within it can read it. We recommend [injecting the key as a Daytona Secret](#recommended-inject-the-key-as-a-daytona-secret) instead.
+> Note: Your OpenAI API key never enters the sandbox. It is stored as a [Daytona Secret](#openai-api-key-as-a-daytona-secret), and the sandbox only gets a placeholder that Daytona replaces with the real key on requests to OpenAI.
 
 ## Features
 
@@ -20,56 +20,26 @@ This example runs an [OpenAI Codex](https://chatgpt.com/features/codex) agent in
 
 To run this example, you need to set the following environment variables:
 
-- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.com/dashboard/keys)
-- `SANDBOX_OPENAI_API_KEY`: Your OpenAI API key, needed by Codex. Get it from [OpenAI Developer Platform](https://platform.openai.com/api-keys). With the [recommended Daytona Secret](#recommended-inject-the-key-as-a-daytona-secret), it is only used once to create the Secret; otherwise the example passes it into the sandbox
+- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.com/dashboard/keys). It needs the `write:sandboxes`, `delete:sandboxes` and `read:secrets` permissions, plus `write:secrets` if the example should create the Secret for you
+- `OPENAI_API_KEY`: Your OpenAI API key, needed by Codex. Get it from [OpenAI Developer Platform](https://platform.openai.com/api-keys). It is read only when the `openai-api-key` Daytona Secret does not exist yet, to create it; once the Secret exists, the key is not sent anywhere and you can remove it from `.env`. Leave it empty if you created the Secret in the Daytona Dashboard
 
-Create a `.env` file in the project directory with these variables.
+Copy `.env.example` to `.env` and fill in these variables.
 
-## Recommended: inject the key as a Daytona Secret
+## OpenAI API key as a Daytona Secret
 
-By default, this example passes the OpenAI key into the sandbox as a plain environment variable, so anything running inside the sandbox - including the agent itself - can read the raw key with `env`. We recommend a [Daytona Secret](https://www.daytona.com/docs/secrets) instead: it keeps the raw value out of the sandbox entirely. The environment variable holds only an opaque placeholder (`dtns_...`), and Daytona's outbound proxy substitutes the real value into outgoing HTTPS requests - and only for requests to the hosts the Secret allows. An agent that dumps the environment or exfiltrates it never sees a usable key.
+Codex reads `OPENAI_API_KEY` inside the sandbox, but any code running there, including the agent itself, could read a real key passed as a plain environment variable. Instead, the example stores the key as a [Daytona Secret](https://www.daytona.com/docs/secrets) and attaches it to the sandbox by name:
 
-The Secret-based flow uses `daytona.v2` from the `@daytona/sdk` version this guide pins and a one-time Secret setup. Secrets are project-scoped. Your Daytona API key needs the `write:secrets` permission to create the Secret, and `write:sandboxes` plus `read:secrets` to attach it to a sandbox; older API keys may lack the secret permissions (the calls fail with 403), so create a new key in the [Daytona Dashboard](https://app.daytona.com/dashboard/keys) if needed.
+1. Before creating the sandbox, `src/secret.ts` looks up the project Secret `openai-api-key`. Only if it does not exist yet, it creates it from `OPENAI_API_KEY`, allowed only for `api.openai.com`. An existing Secret is never overwritten.
+2. The sandbox gets the Secret as `OPENAI_API_KEY`, which holds an opaque placeholder (`dtns_...`), not the key.
+3. Codex sends the placeholder in the `Authorization` header of its HTTPS requests to `api.openai.com`, and Daytona's outbound proxy swaps in the real key. A request to any other host never receives the real key. See [substitution scope](https://www.daytona.com/docs/secrets#substitution-scope).
 
-1. Create the Secret once for your project - in the [Daytona Dashboard](https://app.daytona.com/dashboard/secrets) (name `openai-api-key`, allowed domain `api.openai.com`) or with a one-off script: after `npm install` and a `.env` with both keys (see [Environment Variables](#environment-variables) and [Setup and Run](#setup-and-run)), save the script as `create-secret.ts` next to `.env` and run `npx tsx create-secret.ts`:
+The example attaches an existing `openai-api-key` Secret only if its allowed domains are exactly `api.openai.com`, and stops otherwise, so the key can never reach a host that code in the sandbox controls.
 
-   ```typescript
-   import { Daytona } from '@daytona/sdk'
-   import * as dotenv from 'dotenv'
+To create the Secret yourself instead, for example with a `DAYTONA_API_KEY` that lacks `write:secrets`, open [Daytona Secrets](https://app.daytona.com/dashboard/secrets), create `openai-api-key` in the project where the example creates its sandbox, with your OpenAI key as its value and `api.openai.com` as its only allowed domain, and leave `OPENAI_API_KEY` empty. A `DAYTONA_API_KEY` without `read:secrets` gets a `403` when the example looks up the Secret, before any sandbox is created (attaching the Secret needs that permission too); key permissions cannot change after creation, so create a new key in the [Daytona Dashboard](https://app.daytona.com/dashboard/keys).
 
-   dotenv.config()
+To rotate the key, update the Secret's value in the dashboard. Changing `OPENAI_API_KEY` in `.env` does not update an existing Secret. With a key that has `delete:secrets` and `write:secrets`, you can also [delete the Secret](https://www.daytona.com/docs/secrets#delete-a-secret) after the example's sandbox is gone and run the example again with the new `OPENAI_API_KEY`; without them, recreate the Secret in the dashboard instead.
 
-   async function main() {
-     const value = process.env.SANDBOX_OPENAI_API_KEY
-     if (!value) throw new Error('SANDBOX_OPENAI_API_KEY is not set')
-
-     const daytona = new Daytona()
-     await daytona.v2.secrets.set('openai-api-key', value, {
-       allowedDomains: ['api.openai.com'], // the only host the real key may be sent to
-     })
-   }
-
-   main()
-   ```
-
-2. In `src/index.ts`, swap the `OPENAI_API_KEY` env var for the Secret. `env` sets the name of the environment variable that holds the placeholder inside the sandbox, so Codex finds it as `OPENAI_API_KEY`:
-
-   ```diff
-    sandbox = await daytona.v2.create(image.id, {
-   -  env: {
-   -    OPENAI_API_KEY: process.env.SANDBOX_OPENAI_API_KEY || '',
-   -  },
-   +  secrets: [{ name: 'openai-api-key', env: 'OPENAI_API_KEY' }],
-      // Delete the sandbox after one hour, even if the cleanup handler never runs
-      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
-    })
-   ```
-
-3. The example no longer needs the OpenAI key at runtime: delete the `SANDBOX_OPENAI_API_KEY` check at the top of `main()` in `src/index.ts`, and keep only `DAYTONA_API_KEY` in `.env`.
-
-Inside the sandbox, `env` now shows `OPENAI_API_KEY=dtns_...`, yet Codex still authenticates: it sends the key as an HTTPS `Authorization` header to `api.openai.com`, where the proxy swaps in the real value. Substitution happens only in HTTPS requests toward allowed hosts - requests to any other host carry the harmless placeholder. See the [Secrets documentation](https://www.daytona.com/docs/secrets#substitution-scope) for the full substitution scope.
-
-To skip the Secret, run the example unchanged with `SANDBOX_OPENAI_API_KEY` in `.env`: simpler, but the key is then readable by any code executed in the sandbox.
+In a production app, create the Secret once (dashboard, `daytona secret set`, or an admin script) and let the service only attach it by name, so it never holds the raw key or `write:secrets`. This example creates it inline to keep the quickstart to one command.
 
 ## Getting Started
 
@@ -91,15 +61,17 @@ To skip the Secret, run the example unchanged with `SANDBOX_OPENAI_API_KEY` in `
 
 When this example is run, the agent follows the following workflow:
 
-1. A new Daytona sandbox is created from the official `node:22-bookworm` image, because the agent needs Node.js. The sandbox is deleted automatically after one hour (`lifecyclePolicy`); raise `timeoutSeconds` in `src/index.ts` for longer sessions.
-2. The Codex system prompt is written to `.codex/config.toml` in the sandbox user's home directory (`/root`), and the agent package is uploaded and installed.
-3. Each user query starts the agent as a background process in the sandbox; its output is streamed back and displayed as it arrives.
-4. After each query, every port between 3000 and 9999 that a service listens on is exposed as a private preview URL. The links the agent shares open in your browser after you sign in to Daytona. To share a preview with someone without a Daytona account, expose the port publicly with `sandbox.ports.expose(port, { public: true })` or create a [signed preview URL](https://www.daytona.com/docs/preview#create-signed-preview-urls) with `sandbox.ports.signedPreviewLink(port, { expiresInSeconds: 3600 })` (signed URLs expire after 60 seconds by default).
-5. When the script is terminated, the sandbox is deleted.
+1. The `openai-api-key` Daytona Secret is created, or an existing one is checked (see [OpenAI API key as a Daytona Secret](#openai-api-key-as-a-daytona-secret)).
+2. A new Daytona sandbox is created from the official `node:22-bookworm` image, because the agent needs Node.js, with the Secret attached as `OPENAI_API_KEY`. The sandbox is deleted automatically after one hour (`lifecyclePolicy`); raise `timeoutSeconds` in `src/index.ts` for longer sessions.
+3. The Codex system prompt is written to `.codex/config.toml` in the sandbox user's home directory (`/root`), and the agent package is uploaded and installed.
+4. Each user query starts the agent as a background process in the sandbox; its output is streamed back and displayed as it arrives.
+5. After each query, every port between 3000 and 9999 that a service listens on is exposed as a private preview URL. The links the agent shares open in your browser after you sign in to Daytona. To share a preview with someone without a Daytona account, expose the port publicly with `sandbox.ports.expose(port, { public: true })` or create a [signed preview URL](https://www.daytona.com/docs/preview#create-signed-preview-urls) with `sandbox.ports.signedPreviewLink(port, { expiresInSeconds: 3600 })` (signed URLs expire after 60 seconds by default).
+6. When the script is terminated, the sandbox is deleted.
 
 ## Example Output
 
 ```
+Created Daytona Secret 'openai-api-key' for api.openai.com
 Creating sandbox...
 Installing Codex agent in sandbox...
 Press Ctrl+C at any time to exit.

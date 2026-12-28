@@ -10,6 +10,7 @@ import * as readline from 'readline'
 
 // Load environment variables from .env file
 dotenv.config()
+import { ensureSecret, SECRET_NAME } from './secret'
 import { renderMarkdown } from './utils'
 
 async function processPrompt(prompt: string, sandbox: Sandbox): Promise<void> {
@@ -47,15 +48,16 @@ async function main() {
     process.exit(1)
   }
 
-  // Check for OpenAI API key for the sandbox
-  if (!process.env.SANDBOX_OPENAI_API_KEY) {
-    console.error('Error: SANDBOX_OPENAI_API_KEY environment variable is not set')
-    console.error('Please create a .env file with your OpenAI API key')
-    process.exit(1)
-  }
-
   // Initialize the Daytona client
   const daytona = new Daytona({ apiKey })
+
+  // Store the OpenAI key as a Daytona Secret; the sandbox only ever gets a placeholder for it
+  try {
+    await ensureSecret(daytona, process.env.OPENAI_API_KEY)
+  } catch (error) {
+    console.error(`Error: ${error instanceof Error ? error.message : error}`)
+    process.exit(1)
+  }
 
   let sandbox: Sandbox | undefined
 
@@ -76,9 +78,8 @@ async function main() {
     // The agent needs Node.js, so the sandbox runs from the official Node.js image
     const image = await daytona.v2.images.pull('node:22-bookworm')
     sandbox = await daytona.v2.create(image.id, {
-      env: {
-        OPENAI_API_KEY: process.env.SANDBOX_OPENAI_API_KEY || '',
-      },
+      // OPENAI_API_KEY holds a placeholder; Daytona's proxy swaps in the real key on HTTPS requests to api.openai.com
+      secrets: [{ name: SECRET_NAME, env: 'OPENAI_API_KEY' }],
       // Delete the sandbox after one hour, even if the cleanup handler never runs
       lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
     })
