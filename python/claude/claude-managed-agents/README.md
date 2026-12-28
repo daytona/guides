@@ -217,6 +217,18 @@ Optional tuning (see `.env.example` for defaults):
 - `DEFAULT_IMAGE_NAME`: override the hash-derived default image name.
 - `ORCHESTRATOR_LOCK_FILE`: override the single-instance lock file path (default `/tmp/anthropic-selfhosted-orchestrator-{ENVIRONMENT_ID}.lock`).
 
+### Why the environment key is not a Daytona Secret
+
+Other Daytona guides attach provider keys as [Daytona Secrets](https://www.daytona.com/docs/secrets), so the sandbox only sees a placeholder. This reference passes `ANTHROPIC_ENVIRONMENT_KEY` to the runner as a plain environment variable. The runner sends the key only as an `Authorization: Bearer` header to `api.anthropic.com`, which a Secret supports. But once a sandbox has any Secret attached, all of its traffic on ports 80 and 443 goes through Daytona's TLS-intercepting proxy. These sandboxes run whatever tools the agent needs, and clients that do not trust the proxy's certificate through the variables Daytona sets (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, ...) fail on HTTPS: Java tools such as Maven and Gradle (installed in the default image), commands started through `sudo` or `env -i`, certificate-pinned clients, and HTTP/2-only clients such as gRPC (see [certificate trust](https://www.daytona.com/docs/secrets#certificate-trust)). The orchestrator host needs the real key anyway to poll the work queue, so a Secret would only protect the sandbox's copy.
+
+The SDK's `bash` tool removes `ANTHROPIC_*` variables from its shell, but agent commands run as `root` like the runner, so they can still read the key from the runner's process environment. With it, code in the sandbox can poll this environment's work queue and read events from and post tool results to any session in this environment. The key gives no access outside this environment. To limit the impact:
+
+- Use a separate environment for each trust boundary, such as each tenant.
+- If the key may have been exposed, revoke it and generate a new one in the Claude Console.
+- Keep `DAYTONA_API_KEY`, `ANTHROPIC_API_KEY`, and `ANTHROPIC_WEBHOOK_SECRET` on the host. The orchestrator never passes them into the sandbox.
+
+If your workloads work through the proxy, you can attach the key as a Secret allowed for `api.anthropic.com` instead (see [substitution scope](https://www.daytona.com/docs/secrets#substitution-scope)). Sandboxes that already exist, including prepared ones, need the Secret attached too.
+
 ## Production notes
 
 In production, the orchestrator and the customer application would run as separate processes with separate credentials: the orchestrator never needs `ANTHROPIC_API_KEY`, and the application never needs `ANTHROPIC_ENVIRONMENT_KEY` or `DAYTONA_API_KEY`. The single `.env` here is for local-machine simplicity.
