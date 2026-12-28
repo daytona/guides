@@ -1,0 +1,53 @@
+python/fireworks/coding-agent/README.md
+  s_b13b3b53edfb1c::t_dbad91557a7af6 70
+python/model-serving/sglang/README.md
+  s_b13b3b53edfb1c::t_63fb55ca1f4093 132
+python/model-serving/vllm/README.md
+  s_b13b3b53edfb1c::t_85c43c39bf0f0e 124
+python/tinyfish/web-agent/README.md
+  s_b13b3b53edfb1c::t_341c3dbf03fd16 8
+typescript/amp/amp-sdk/README.md
+  s_b13b3b53edfb1c::t_b0c9ce059a162d 35
+typescript/anchor/cloud-browser/README.md
+  s_b13b3b53edfb1c::t_78eeb0e0412fc0 49
+typescript/anthropic/multi-agent-claude-sdk/README.md
+  s_b13b3b53edfb1c::t_cdb85035140794 56
+typescript/anthropic/single-claude-agent-sdk/README.md
+  s_b13b3b53edfb1c::t_f3f770ec0fdd05 42
+typescript/copilotkit/generative-ui-coding-agent/README.md
+  s_b13b3b53edfb1c::t_7e0f0226bd21fb 48
+typescript/flue/README.md
+  s_b13b3b53edfb1c::t_b5c7e5749c84d5 84
+typescript/gemini/gemini-cli/README.md
+  s_b13b3b53edfb1c::t_503f86fbc459a2 41
+typescript/goose/goose-cli/README.md
+  s_b13b3b53edfb1c::t_3e07c3c2c83680 40
+typescript/kimi/kimi-cli/README.md
+  s_b13b3b53edfb1c::t_db035efd5ff1e1 44
+typescript/letta-code/README.md
+  s_b13b3b53edfb1c::t_90815aa4e24df0 47
+typescript/openai/codex-sdk/README.md
+  s_b13b3b53edfb1c::t_3468ea76786ff9 42
+typescript/openclaw/README.md
+  s_b13b3b53edfb1c::t_25f9835ec8e4fc 52
+typescript/opencode/opencode-sdk/README.md
+  s_b13b3b53edfb1c::t_ddaf57d0b1a1da 83
+typescript/opencode/opencode-web/README.md
+  s_b13b3b53edfb1c::t_4f5c25c7e8810a 86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7f34bd3d7199bfe1d1ce8d5cefa9c9bba4c6e786",
+  "prompts": {},
+  "sessions": {
+    "s_b13b3b53edfb1c": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d42e291d4ffe3H7l4lcBD2UY33",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
