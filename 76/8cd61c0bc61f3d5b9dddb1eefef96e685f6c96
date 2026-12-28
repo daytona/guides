@@ -1,0 +1,21 @@
+typescript/opencode/opencode-sdk/README.md
+  s_bad2860bc8802a::t_c16da5c6756e3c 55,88
+typescript/opencode/opencode-sdk/src/index.ts
+  s_bad2860bc8802a::t_369b99b4337cd7 25-26,28-48,55,59,74,76-81,83-89,91,93,95-97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "768cd61c0bc61f3d5b9dddb1eefef96e685f6c96",
+  "prompts": {},
+  "sessions": {
+    "s_bad2860bc8802a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d42a2f02fffeSjXkYJK6cQKhax",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
