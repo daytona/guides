@@ -100,7 +100,7 @@ The two-agent system follows this workflow:
    - To share a preview with someone without a Daytona account, expose the port publicly with `sandbox.ports.expose(port, { public: true })` or create a [signed preview URL](https://www.daytona.com/docs/preview#create-signed-preview-urls) with `sandbox.ports.signedPreviewLink(port, { expiresInSeconds: 3600 })` (signed URLs expire after 60 seconds by default)
 
 6. **Cleanup:**
-   - When the script is terminated, the sandbox is automatically deleted
+   - When the script exits, it deletes the sandbox and waits for the delete to finish: on Ctrl+C, when the input ends (Ctrl+D or the end of piped input, after the current request), on `SIGTERM` or a closed terminal, and on an error
 
 ## Architecture
 

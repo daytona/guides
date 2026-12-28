@@ -81,6 +81,7 @@ async function main() {
   }
 
   let sandbox: Sandbox | undefined
+  let creating: Promise<Sandbox> | undefined
   let exiting: Promise<void> | undefined
 
   // Cleanup handler: deletes the sandbox, then exits. However often it is called, it deletes
@@ -89,17 +90,27 @@ async function main() {
     (exiting ??= (async () => {
       try {
         console.log('\nCleaning up...')
-        if (sandbox) await sandbox.delete()
+        // On a signal during sandbox creation, wait for the sandbox, then delete it
+        const created = sandbox ?? (await creating?.catch(() => undefined))
+        if (created) await created.delete()
       } catch (e) {
         console.error('Error deleting sandbox:', e)
       }
       process.exit(exitCode)
     })())
 
+  // Register the cleanup handler for Ctrl+C, kill and a closed terminal before creating the sandbox.
+  // The handlers stay registered, so a repeated signal cannot end the process while the sandbox is
+  // being deleted. Ctrl+C is the normal way to exit (code 0); the others exit with 128 + the signal number.
+  const exitCodes = { SIGINT: 0, SIGTERM: 143, SIGHUP: 129 }
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.on(signal, () => cleanup(exitCodes[signal]))
+  }
+
   try {
     // Create a new Daytona sandbox from the default image, which has Python 3.12 and pip
     console.log('Creating sandbox...')
-    sandbox = await daytona.v2.create({
+    creating = daytona.v2.create({
       // ANTHROPIC_API_KEY holds a placeholder; Daytona's proxy swaps in the real key on HTTPS requests to api.anthropic.com
       secrets: [{ name: SECRET_NAME, env: 'ANTHROPIC_API_KEY' }],
       // Claude Code is memory intensive, so we reserve 4 GiB of memory and 1 core (2 vCPUs)
@@ -107,10 +118,7 @@ async function main() {
       // Delete the sandbox after one hour, even if the cleanup handler never runs
       lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
     })
-
-    // Register the cleanup handler for Ctrl+C, kill and a closed terminal. The handlers stay
-    // registered, so a repeated signal cannot end the process while the sandbox is being deleted.
-    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => cleanup())
+    sandbox = await creating
 
     // Install the Claude Agent SDK
     console.log('Installing Agent SDK...')
