@@ -28,24 +28,11 @@ from pathlib import Path
 from anthropic import Anthropic
 from anthropic.tools.computer import BetaComputerConfirmContext
 from daytona import Daytona
-from daytona.v2 import ImageBuilder, ProcessHandle, Sandbox
-from daytona_claude_toolsets import DaytonaComputer
+from daytona.v2 import ProcessHandle, Sandbox
+from daytona_claude_toolsets import DaytonaComputer, chromium_image
 
 HERE = Path(__file__).resolve().parent
 PAINT_HTML = HERE / "paint.html"
-
-# Daytona's default image has a desktop but no Chromium, so the sandbox boots from an image that
-# adds it. The base is the default image (`daytona-base`), pinned by digest. The image is built in
-# your Daytona project on the first run and reused afterwards; give it a new name if you change
-# the recipe, because Daytona refuses to reuse a name for a different recipe.
-IMAGE_NAME = "claude-draws-chromium"
-IMAGE = ImageBuilder.from_registry(
-    "docker.io/daytonaio/sandbox@sha256:"
-    "e468231b6d2dff3375910e1d8f0b62f88a8af94ab7079fe230c85eff79852621"
-).run_commands(
-    "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "
-    "chromium fonts-liberation && rm -rf /var/lib/apt/lists/*"
-)
 
 # Paths inside the sandbox. The sandbox user is root, with its home at /root. The profile doubles
 # as HOME for the scrubbed Chromium environment.
@@ -111,24 +98,6 @@ def confirm(context: BetaComputerConfirmContext) -> bool:
     call = json.dumps(context.input.model_dump(exclude_none=True))  # escapes control chars
     print(f"[confirm] {context.member} {call}")
     return True
-
-
-def chromium_image(daytona: Daytona) -> str:
-    """Build the Chromium image once per Daytona project and return its id.
-
-    Building an image whose name and recipe already exist returns the existing image, so after
-    the first run this is a single quick request.
-    """
-    image = daytona.v2.images.build(IMAGE, name=IMAGE_NAME)
-    if image.status != "ready":
-        print(f"building the image {IMAGE_NAME} (first run only, under a minute)")
-        image = daytona.v2.images.get(image.id, wait="ready", timeout=900)
-    if image.status != "ready":
-        raise RuntimeError(
-            f"the image {IMAGE_NAME} is {image.status}: {image.error or 'no details'}. "
-            "Delete it in the Daytona dashboard and run again."
-        )
-    return image.id
 
 
 def upload_sketchpad(sandbox: Sandbox) -> None:
@@ -263,6 +232,9 @@ def main() -> None:
     output_path = os.environ.get("OUTPUT_PATH")
     client = Anthropic()
     with Daytona() as daytona:
+        # Daytona's default image has no Chromium. `chromium_image` returns an image that adds it
+        # to Daytona's current default image: built on the first run in a project, reused after.
+        print("getting the Chromium image (the first run in a project builds it, about a minute)")
         image = chromium_image(daytona)
         # DaytonaComputer creates the sandbox, starts its desktop, and deletes the sandbox on
         # exit, or after 15 idle minutes if this script is killed.

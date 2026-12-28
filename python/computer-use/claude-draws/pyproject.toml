@@ -4,8 +4,8 @@ version = "0.1.0"
 description = "Let Claude draw on a canvas sketchpad in a Daytona sandbox desktop"
 requires-python = ">=3.10"
 dependencies = [
-    # 2.x is the first major on the Daytona v2 API.
-    "daytona-claude-toolsets>=2,<3",
+    # 2.x is the first major on the Daytona v2 API; 2.1 adds `chromium_image`.
+    "daytona-claude-toolsets>=2.1,<3",
     # `draw.py` imports `daytona` itself, so it is declared here rather than relied on as a
     # transitive dependency. 2.19.0 lies inside the `>=2.19,<3` range `daytona-claude-toolsets`
     # 2.x requires, so the two cannot disagree.
