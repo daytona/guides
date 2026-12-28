@@ -64,7 +64,7 @@ In a production app, create the Secret once (dashboard, `daytona secret set`, or
    npm run start
    ```
 
-The first run prints `Created Daytona Secret 'anchor-api-key' for api.anchorbrowser.io, connect.anchorbrowser.io`; later runs reuse that Secret. The script prints a live view URL while the task runs. Open it to watch the remote Anchor session. That stream is not the Daytona sandbox desktop.
+A run that creates the Secret prints `Created Daytona Secret 'anchor-api-key' for api.anchorbrowser.io, connect.anchorbrowser.io`; when the Secret already exists, for example because you created it in the dashboard, it prints `Using existing Daytona Secret 'anchor-api-key'` instead. The script prints a live view URL while the task runs. Open it to watch the remote Anchor session. That stream is not the Daytona sandbox desktop.
 
 ## How It Works
 
