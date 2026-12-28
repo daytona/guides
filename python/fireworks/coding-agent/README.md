@@ -67,7 +67,7 @@ daytona.v2.secrets.set(
 )
 ```
 
-Secrets are project-scoped, and setting one needs the `write:secrets` permission. If your Daytona API key lacks it, the script skips this step and assumes you created the secret in the [Daytona Dashboard](https://app.daytona.com/dashboard/secrets) (name `fireworks-api-key`, allowed domain exactly `api.fireworks.ai`).
+Secrets are project-scoped, and setting one needs the `write:secrets` permission. If your Daytona API key lacks it, the script skips this step and assumes you created the secret in the [Daytona Dashboard](https://app.daytona.com/dashboard/secrets) (name `fireworks-api-key`, allowed domain exactly `api.fireworks.ai`). Secret names are not an access boundary: a key with `write:sandboxes` and `read:secrets` can attach any Secret in the project, so keep Secrets that only some services may use in a separate project.
 
 When the sandbox is created, the secret is attached under the environment variable name the agent reads, `FIREWORKS_API_KEY`. The variable holds an opaque placeholder (`dtns_...`), not the key. The sandbox deletes itself after 30 minutes, even if the script is killed:
 
