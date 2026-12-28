@@ -1,0 +1,21 @@
+typescript/kiro/kiro-cli/README.md
+  s_bad2860bc8802a::t_ed00fac81f7704 52
+typescript/kiro/kiro-cli/src/index.ts
+  s_bad2860bc8802a::t_40b3fc9123fade 25,27,29-41,43-50,60,65,92-93,97-100,104,106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "15278198bd59e623da3c33f262f87f7584673416",
+  "prompts": {},
+  "sessions": {
+    "s_bad2860bc8802a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d42a2f02fffeSjXkYJK6cQKhax",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}

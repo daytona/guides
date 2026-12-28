@@ -1,0 +1,21 @@
+typescript/letta-code/README.md
+  s_bad2860bc8802a::t_dbe39428352483 75
+typescript/letta-code/src/index.ts
+  s_bad2860bc8802a::t_6960ff8a7bfbaa 49,68-94,103,115,168-169,171-174,179,181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "74977c06960974cf7909bde541bb98081743c741",
+  "prompts": {},
+  "sessions": {
+    "s_bad2860bc8802a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d42a2f02fffeSjXkYJK6cQKhax",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}

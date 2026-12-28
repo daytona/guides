@@ -1,0 +1,21 @@
+typescript/gemini/gemini-cli/README.md
+  s_bad2860bc8802a::t_f58b2c81289089 68
+typescript/gemini/gemini-cli/src/index.ts
+  s_bad2860bc8802a::t_831549556c0315 34,36,38-50,52-59,71,79,92-93,97-100,104,106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8feca346ecc82cb1dfd1a3ebab25fde70028afdc",
+  "prompts": {},
+  "sessions": {
+    "s_bad2860bc8802a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d42a2f02fffeSjXkYJK6cQKhax",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
