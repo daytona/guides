@@ -1,0 +1,34 @@
+python/computer-use/openai-computer-use/README.md
+  s_3e5101e1fe4abc::t_2b3fd1292a86fc 7-9,22,27-29,45,56-58,60-61,64-66,72-88,99-100
+  s_3e5101e1fe4abc::t_5a06d602526d35 35-41
+  s_718e8292c49cc2::t_17643b68d23539 59
+python/computer-use/openai-computer-use/main.py
+  s_3e5101e1fe4abc::t_d57020e1b36360 4,12-13,18-31,40,57,76-122,128,132-135
+  s_3e5101e1fe4abc::t_ec6516041ac1a9 136,167
+python/computer-use/openai-computer-use/.env.example
+  s_3e5101e1fe4abc::t_a4a54d06354bb5 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d132aba0630047229ab732da3e9d11faf7efbd45",
+  "prompts": {},
+  "sessions": {
+    "s_3e5101e1fe4abc": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d42851287ffeOGQJNZR7US72uy",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    },
+    "s_718e8292c49cc2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d56cddfc6ffeV18jsRqtj1ZSMm",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
