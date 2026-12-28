@@ -66,7 +66,7 @@ When this example is run, the agent follows the following workflow:
 3. The Claude Agent SDK (which bundles the Claude Code CLI) is installed with `pip`, and the coding agent (`src/coding_agent.py`) is uploaded and started as a background process in the sandbox user's home directory (`/root`). It keeps one Claude Agent SDK client, and with it the conversation, for the whole session.
 4. Each user query is written to the agent's standard input; the agent's response is streamed back and displayed as it arrives.
 5. After each query, port 80 and every port between 3000 and 9999 that a service listens on are exposed as private preview URLs. The links the agent shares open in your browser after you sign in to Daytona. To share a preview with someone without a Daytona account, expose the port publicly with `sandbox.ports.expose(port, { public: true })` or create a [signed preview URL](https://www.daytona.com/docs/preview#create-signed-preview-urls) with `sandbox.ports.signedPreviewLink(port, { expiresInSeconds: 3600 })` (signed URLs expire after 60 seconds by default).
-6. When the script is terminated, the sandbox is deleted.
+6. When the script exits, it deletes the sandbox and waits for the delete to finish: on Ctrl+C, when the input ends (Ctrl+D or the end of piped input, after the current query), on `SIGTERM` or a closed terminal, and on an error.
 
 ## Example Output
 
