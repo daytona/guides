@@ -5,6 +5,7 @@
 import type { FlueContext } from '@flue/sdk/client'
 import { Daytona } from '@daytona/sdk'
 import { daytona } from '../connectors/daytona'
+import { ensureSecret, SECRET_NAME } from '../secret'
 import * as v from 'valibot'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -55,16 +56,20 @@ export default async function ({ init, payload, env }: FlueContext) {
   }
 
   const daytonaApiKey = requireEnv(env, 'DAYTONA_API_KEY')
-  const githubToken = requireEnv(env, 'GITHUB_TOKEN')
   const model = env.MODEL ?? 'anthropic/claude-sonnet-4-6'
 
   console.log(`[bug-fix] target: ${repo}#${issueNumber} (model: ${model})`)
 
   const client = new Daytona({ apiKey: daytonaApiKey })
+
+  // Store the GitHub token as a Daytona Secret; the sandbox only ever gets a placeholder for it
+  await ensureSecret(client, env.GITHUB_TOKEN)
+
   // The project's tooling needs Node.js, so the sandbox runs from the official Node.js image
   const image = await client.v2.images.pull('node:22-bookworm')
   const sandbox = await client.v2.create(image.id, {
-    env: { GH_TOKEN: githubToken },
+    // GH_TOKEN holds a placeholder; Daytona's proxy swaps in the real token on HTTPS requests to api.github.com and github.com
+    secrets: [{ name: SECRET_NAME, env: 'GH_TOKEN' }],
     // Delete the sandbox after one hour, even if the teardown below never runs
     lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
   })
