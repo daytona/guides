@@ -72,6 +72,8 @@ Secrets are project-scoped, and setting one needs the `write:secrets` permission
 When the sandbox is created, the secret is attached under the environment variable name the agent reads, `FIREWORKS_API_KEY`. The variable holds an opaque placeholder (`dtns_...`), not the key. The sandbox deletes itself after 30 minutes, even if the script is killed, and has no idle timeout, not even a project default, so a slow model call cannot delete it sooner:
 
 ```python
+from daytona.v2 import DISABLED
+
 sandbox = daytona.v2.create(
     secrets=[{"name": SECRET_NAME, "env": "FIREWORKS_API_KEY"}],
     lifecycle_policy={
