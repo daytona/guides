@@ -14,6 +14,7 @@ import {
   SANDBOX_IMAGE,
 } from './utils'
 import { DaytonaNotFoundError } from '@daytona/sdk'
+import { DISABLED } from '@daytona/sdk/v2'
 
 export const createSandbox = createTool({
   id: 'createSandbox',
@@ -53,7 +54,8 @@ export const createSandbox = createTool({
         env: envVars,
         labels,
         // Delete the sandbox one hour after creation, as nothing else cleans it up
-        lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
+        // No idle timeout, not even a project default: a quiet stretch must not delete the sandbox early
+        lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete', idleExpirySeconds: DISABLED },
       })
 
       return {

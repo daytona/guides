@@ -137,6 +137,7 @@ For the prepared-sandbox path, create a persistent sandbox with the right labels
 
 ```py
 from daytona import Daytona
+from daytona.v2 import DISABLED
 
 sb = Daytona().v2.create(
     "byoc-env-default-<sha8>",  # the image build_default_image.py printed
@@ -145,7 +146,8 @@ sb = Daytona().v2.create(
         "byoc.mode": "prepared",
     },
     persistent=True,
-    lifecycle_policy={"timeout_seconds": 86400, "on_timeout": "stop"},
+    # No idle timeout, not even a project default, as for the sandboxes the orchestrator creates
+    lifecycle_policy={"timeout_seconds": 86400, "on_timeout": "stop", "idle_expiry_seconds": DISABLED},
 )
 # do any per-session prep here (clone a repo, load data, ...)
 # then pass sb.id as session.metadata["daytona.sandbox_id"]

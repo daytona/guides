@@ -5,7 +5,7 @@
 
 import 'dotenv/config'
 import { Daytona, DaytonaNotFoundError } from '@daytona/sdk'
-import { ImageBuilder } from '@daytona/sdk/v2'
+import { DISABLED, ImageBuilder } from '@daytona/sdk/v2'
 import type { ProcessHandle, Sandbox } from '@daytona/sdk/v2'
 import { randomBytes } from 'crypto'
 import { readFileSync } from 'fs'
@@ -190,7 +190,8 @@ async function main() {
     secrets: [{ name: SECRET_NAME, env: 'ANTHROPIC_API_KEY' }],
     // Reserve 4 GiB of memory and 1 core (2 vCPUs) for the gateway and its agents
     resources: { cpu: 1, memoryMib: 4096 },
-    lifecyclePolicy: { timeoutSeconds: SANDBOX_LIFETIME_SECONDS, onTimeout: 'delete' },
+    // No idle timeout, not even a project default: messaging channels and a public preview are not activity
+    lifecyclePolicy: { timeoutSeconds: SANDBOX_LIFETIME_SECONDS, onTimeout: 'delete', idleExpirySeconds: DISABLED },
   })
   currentSandbox = sandbox
 

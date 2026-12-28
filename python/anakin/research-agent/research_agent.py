@@ -19,7 +19,7 @@ from pathlib import Path
 
 from anakin import Anakin, AnakinError
 from daytona import Daytona
-from daytona.v2 import DaytonaError, ImageBuilder, Sandbox
+from daytona.v2 import DISABLED, DaytonaError, ImageBuilder, Sandbox
 from dotenv import load_dotenv
 from litellm import completion, completion_cost
 
@@ -320,7 +320,12 @@ def main() -> None:
     sandbox = daytona.v2.create_from_build(
         SANDBOX_IMAGE,
         network_policy={"block_all": True},
-        lifecycle_policy={"timeout_seconds": SANDBOX_TIMEOUT_SECONDS, "on_timeout": "delete"},
+        # No idle timeout, not even a project default: a quiet stretch must not delete the sandbox early
+        lifecycle_policy={
+            "timeout_seconds": SANDBOX_TIMEOUT_SECONDS,
+            "on_timeout": "delete",
+            "idle_expiry_seconds": DISABLED,
+        },
     )
     try:
         # The sandbox user's home directory (/root in this image)

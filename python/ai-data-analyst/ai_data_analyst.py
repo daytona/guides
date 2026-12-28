@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 from litellm import completion
 
 from daytona import Daytona
-from daytona.v2 import ImageBuilder, InterpreterResult
+from daytona.v2 import DISABLED, ImageBuilder, InterpreterResult
 
 CODING_MODEL = "anthropic/claude-sonnet-4-6"
 SUMMARY_MODEL = "anthropic/claude-haiku-4-5"
@@ -53,7 +53,8 @@ def main() -> None:
         sandbox = daytona.v2.create_from_build(
             SANDBOX_IMAGE,
             # Delete the sandbox after one hour, even if the cleanup below never runs
-            lifecycle_policy={"timeout_seconds": 60 * 60, "on_timeout": "delete"},
+            # No idle timeout, not even a project default: a quiet stretch must not delete the sandbox early
+            lifecycle_policy={"timeout_seconds": 60 * 60, "on_timeout": "delete", "idle_expiry_seconds": DISABLED},
         )
 
         # Upload the CSV file to the home directory of the sandbox user (root: /root)

@@ -49,7 +49,7 @@ When the run finishes, you will find two files in this directory: `sieve_benchma
 
 ## How It Works
 
-1. A Daytona sandbox is created from a Python 3.12 image with matplotlib, defined in code with `ImageBuilder`. The first run builds the image (about a minute); later runs reuse it. The sandbox is deleted automatically after 30 minutes (`lifecyclePolicy`) in case the script never reaches its cleanup. All subsequent tool calls run inside it.
+1. A Daytona sandbox is created from a Python 3.12 image with matplotlib, defined in code with `ImageBuilder`. The first run builds the image (about a minute); later runs reuse it. The sandbox is deleted automatically after 30 minutes (`lifecyclePolicy`) in case the script never reaches its cleanup. It has no idle timeout, not even a project default, so a slow model call between tool calls cannot delete it sooner. All subsequent tool calls run inside it.
 2. Five tools are defined as thin wrappers over Daytona primitives. `runCode` runs each snippet in a fresh, isolated interpreter (`sandbox.runCode(code, { language, isolated: true })`), so every call behaves like a standalone script. Each one has a distinct job, and no two tools achieve the same goal.
 3. A `ToolLoopAgent` is constructed once with the model, instructions (the agent's persona and methodology), the tools, and `stopWhen: stepCountIs(25)`.
 4. The agent is invoked with the benchmarking prompt. It reasons about the task, picks the tools it needs from their descriptions and input schemas, calls them, reads the results, and continues until the task is complete or `stopWhen` fires.

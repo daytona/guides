@@ -5,7 +5,7 @@
 
 import { anthropic } from '@ai-sdk/anthropic'
 import { Daytona } from '@daytona/sdk'
-import { ImageBuilder } from '@daytona/sdk/v2'
+import { DISABLED, ImageBuilder } from '@daytona/sdk/v2'
 import type { Sandbox } from '@daytona/sdk/v2'
 import { ToolLoopAgent, stepCountIs, tool } from 'ai'
 import { statSync } from 'fs'
@@ -56,7 +56,8 @@ async function main(): Promise<void> {
     // The first run builds the image (about a minute); later runs reuse it
     sandbox = await daytona.v2.createFromBuild(SANDBOX_IMAGE, {
       // Delete the sandbox after 30 minutes, even if the cleanup below never runs
-      lifecyclePolicy: { timeoutSeconds: 30 * 60, onTimeout: 'delete' },
+      // No idle timeout, not even a project default: a quiet stretch must not delete the sandbox early
+      lifecyclePolicy: { timeoutSeconds: 30 * 60, onTimeout: 'delete', idleExpirySeconds: DISABLED },
     })
 
     // Five tools that wrap Daytona primitives. Each has a single, non-overlapping

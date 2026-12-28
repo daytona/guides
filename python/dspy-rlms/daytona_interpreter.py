@@ -19,7 +19,8 @@ from dspy.primitives.code_interpreter import CodeInterpreterError, FinalOutput
 logger = logging.getLogger(__name__)
 
 # Default lifetime of the sandbox: Daytona deletes it after this many seconds, even if
-# shutdown() never runs. Pass lifecycle_policy in sandbox_params to change it.
+# shutdown() never runs. _start() adds no idle timeout, not even a project default, to it.
+# Pass lifecycle_policy in sandbox_params to change it.
 _DEFAULT_LIFECYCLE_POLICY = {"timeout_seconds": 60 * 60, "on_timeout": "delete"}
 
 # Where the broker server code is written in the sandbox
@@ -265,7 +266,8 @@ class DaytonaInterpreter:
             tools: Dictionary mapping tool names to callable functions.
             output_fields: List of output field definitions for typed SUBMIT signature.
             sandbox_params: Optional keyword arguments for ``Daytona().v2.create()``, plus an
-                optional ``image``. Without ``lifecycle_policy``, the sandbox is deleted after one hour.
+                optional ``image``. Without ``lifecycle_policy``, the sandbox is deleted after one hour
+                and has no idle timeout.
             max_concurrent_tool_calls: Maximum host-side parallel tool workers.
             tool_claim_lease_seconds: Claim lease duration used by broker recovery.
             max_retries: Max attempts for transient errors (e.g. WebSocket drops).
@@ -338,6 +340,7 @@ class DaytonaInterpreter:
 
         try:
             from daytona import Daytona  # pylint: disable=import-outside-toplevel
+            from daytona.v2 import DISABLED  # pylint: disable=import-outside-toplevel
         except ImportError as exc:
             raise CodeInterpreterError(
                 "Daytona not installed. Install with: pip install -e . (from this guide's directory)\n"
@@ -346,7 +349,9 @@ class DaytonaInterpreter:
 
         logger.info("Creating Daytona sandbox...")
         self._daytona = Daytona()
-        params = {"lifecycle_policy": _DEFAULT_LIFECYCLE_POLICY, **self.sandbox_params}
+        # No idle timeout, not even a project default: a quiet stretch must not delete the sandbox early
+        default_policy = {**_DEFAULT_LIFECYCLE_POLICY, "idle_expiry_seconds": DISABLED}
+        params = {"lifecycle_policy": default_policy, **self.sandbox_params}
         image = params.pop("image", None)
         self._sandbox = self._daytona.v2.create(image, **params)
         logger.info("Sandbox created: %s", self._sandbox.id)
