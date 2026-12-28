@@ -49,7 +49,7 @@ export class KimiSession {
   }
 
   async initialize(): Promise<void> {
-    // The API key is injected at sandbox creation and PTYs are created per
+    // The Kimi Secret is attached at sandbox creation and PTYs are created per
     // invocation; only the working directory is resolved here.
     const home = await this.sandbox.exec('printf %s "$HOME"')
     this.workDir = home.stdout
