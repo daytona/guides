@@ -54,8 +54,6 @@ REMOTE_HTML = f"{REMOTE_DIR}/paint.html"
 PROFILE = f"{REMOTE_DIR}/profile"
 CHROMIUM = "chromium"
 PROCESS_TAG = "claude-draws"
-# The X display the sandbox desktop runs on.
-DISPLAY = ":99"
 
 # The desktop size. Daytona desktops run at 1024x768, 1280x720 or 1920x1080.
 WIDTH, HEIGHT = 1280, 720
@@ -149,6 +147,19 @@ def chromium_log(chromium: ProcessHandle) -> str:
     return "".join(frame.data for frame in frames).strip() or "<log is empty>"
 
 
+def find_display(sandbox: Sandbox) -> str:
+    """The X display the sandbox desktop runs on, such as ":99".
+
+    Every running X display has a socket in /tmp/.X11-unix named after its number (`X99` is
+    display `:99`), so the guide reads it there instead of assuming a number.
+    """
+    sockets = sandbox.exec("ls /tmp/.X11-unix").stdout.split()
+    numbers = [name[1:] for name in sockets if name.startswith("X") and name[1:].isdigit()]
+    if not numbers:
+        raise RuntimeError("Found no X display in the sandbox: the desktop is not running")
+    return f":{numbers[0]}"
+
+
 def launch_chromium(sandbox: Sandbox) -> None:
     """Open the uploaded sketchpad in a full-screen Chromium window on the sandbox's desktop.
 
@@ -183,7 +194,7 @@ def launch_chromium(sandbox: Sandbox) -> None:
         f"HOME={PROFILE}",
         "PATH=/usr/local/bin:/usr/bin:/bin",
         "LANG=C.UTF-8",
-        f"DISPLAY={DISPLAY}",
+        f"DISPLAY={find_display(sandbox)}",
     ]
     # An argument list, not a shell command, so nothing needs quoting.
     chromium = sandbox.process.start(argv=["env", "-i", *env, CHROMIUM, *flags], tag=PROCESS_TAG)
