@@ -2,23 +2,14 @@
 
 import Anthropic from '@anthropic-ai/sdk'
 import type { BetaComputerConfirmContext } from '@anthropic-ai/sdk/helpers/beta/toolsets'
-import { DaytonaComputer } from '@daytona/claude-toolsets'
+import { DaytonaComputer, chromiumImage } from '@daytona/claude-toolsets'
 import { Daytona } from '@daytona/sdk'
-import { ImageBuilder, type Sandbox } from '@daytona/sdk/v2'
+import type { Sandbox } from '@daytona/sdk/v2'
 import { stat, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 const PAINT_HTML = fileURLToPath(new URL('../paint.html', import.meta.url))
-
-// Daytona's default image has no Chromium, so the sandbox boots that image with Chromium added.
-// It is built once per project, on the first run, and reused after that.
-const IMAGE_NAME = 'claude-draws-chromium'
-const IMAGE = ImageBuilder.fromRegistry(
-  'docker.io/daytonaio/sandbox@sha256:e468231b6d2dff3375910e1d8f0b62f88a8af94ab7079fe230c85eff79852621',
-).runCommands(
-  'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends chromium fonts-liberation && rm -rf /var/lib/apt/lists/*',
-)
 
 // Paths inside the sandbox. The profile doubles as HOME for the scrubbed Chromium environment.
 const REMOTE_DIR = '/root/claude-draws'
@@ -69,15 +60,6 @@ function positiveInteger(name: string, fallback: number): number {
     throw new Error(`${name} must be a positive integer`)
   }
   return value
-}
-
-/** The id of the Chromium image, built first if the project does not have it yet. */
-async function chromiumImage(daytona: Daytona): Promise<string> {
-  // Building again with the same name and recipe returns the image that is already there.
-  const image = await daytona.v2.images.build(IMAGE, { name: IMAGE_NAME })
-  if (image.status === 'ready') return image.id
-  console.log(`building the image ${IMAGE_NAME} (first run only, under a minute)`)
-  return (await daytona.v2.images.get(image.id, { wait: 'ready', timeoutSeconds: 900 })).id
 }
 
 async function uploadSketchpad(sandbox: Sandbox): Promise<void> {
@@ -165,10 +147,14 @@ async function main(): Promise<void> {
   const maxIterations = positiveInteger('MAX_TURNS', 120)
   // Closing the Daytona client is optional in Node: it does not keep the process alive.
   const daytona = new Daytona()
+  // Daytona's default image has no Chromium. `chromiumImage` returns an image that adds it to
+  // Daytona's current default image: built on the first run in a project, reused after that.
+  console.log('getting the Chromium image (the first run in a project builds it, about a minute)')
+  const image = await chromiumImage(daytona)
   const computer = await DaytonaComputer.create({
     confirm,
     daytona,
-    createParams: { image: await chromiumImage(daytona) },
+    createParams: { image },
     resolution: [WIDTH, HEIGHT],
   })
   try {

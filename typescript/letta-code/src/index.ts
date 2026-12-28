@@ -46,6 +46,7 @@ async function main() {
   }
 
   let sandbox: Sandbox | undefined
+  let creating: Promise<Sandbox> | undefined
   let lettaSession: LettaSession | undefined
 
   // Delete the Letta agent this run created, so repeated runs don't pile up agents
@@ -64,23 +65,33 @@ async function main() {
     }
   }
 
-  // Reusable cleanup handler to delete the sandbox and the Letta agent on exit
-  let exiting = false
-  const cleanup = async (exitCode = 0) => {
-    if (exiting) return
-    exiting = true
-    console.log('\nCleaning up...')
-    try {
-      if (sandbox) await sandbox.delete()
-    } catch (e) {
-      console.error('Error deleting sandbox:', e)
-    }
-    try {
-      await deleteAgent()
-    } catch (e) {
-      console.error('Error deleting Letta agent:', e)
-    }
-    process.exit(exitCode)
+  // Cleanup handler to delete the sandbox and the Letta agent on exit. However often it is
+  // called, it cleans up once and exits only after both deletes have finished.
+  let exiting: Promise<void> | undefined
+  const cleanup = (exitCode = 0) =>
+    (exiting ??= (async () => {
+      console.log('\nCleaning up...')
+      try {
+        // On a signal during sandbox creation, wait for the sandbox, then delete it
+        const created = sandbox ?? (await creating?.catch(() => undefined))
+        if (created) await created.delete()
+      } catch (e) {
+        console.error('Error deleting sandbox:', e)
+      }
+      try {
+        await deleteAgent()
+      } catch (e) {
+        console.error('Error deleting Letta agent:', e)
+      }
+      process.exit(exitCode)
+    })())
+
+  // Register the cleanup handler for Ctrl+C, kill and a closed terminal before creating the sandbox.
+  // The handlers stay registered, so a repeated signal cannot end the process while the sandbox is
+  // being deleted. Ctrl+C is the normal way to exit (code 0); the others exit with 128 + the signal number.
+  const exitCodes = { SIGINT: 0, SIGTERM: 143, SIGHUP: 129 }
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.on(signal, () => cleanup(exitCodes[signal]))
   }
 
   try {
@@ -89,7 +100,7 @@ async function main() {
     // reference again returns the image already registered.
     console.log('Creating sandbox...')
     const image = await daytona.v2.images.pull('node:22-bookworm')
-    sandbox = await daytona.v2.create(image.id, {
+    creating = daytona.v2.create(image.id, {
       // LETTA_API_KEY holds a placeholder; Daytona's proxy swaps in the real key on HTTPS requests to api.letta.com
       secrets: [{ name: SECRET_NAME, env: 'LETTA_API_KEY' }],
       env: {
@@ -102,10 +113,8 @@ async function main() {
       // No idle timeout, not even a project default: a quiet stretch must not delete the sandbox early
       lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete', idleExpirySeconds: DISABLED },
     })
+    sandbox = await creating
     const activeSandbox = sandbox
-
-    // Register cleanup handler on process exit
-    for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => cleanup())
 
     // Install Letta Code in the sandbox
     console.log('Installing Letta Code...')
@@ -157,17 +166,20 @@ async function main() {
     // Set up readline interface for user input
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
 
-    // Register cleanup handler on readline SIGINT
-    rl.once('SIGINT', () => cleanup())
+    // Register cleanup handler on readline SIGINT (Ctrl+C in a terminal)
+    rl.on('SIGINT', () => cleanup())
 
-    // Start the interactive prompt loop
-    while (true) {
-      const prompt = await new Promise<string>((resolve) => rl.question('User: ', resolve))
+    // Start the interactive prompt loop; it ends when stdin closes (Ctrl+D or the end of piped input)
+    rl.setPrompt('User: ')
+    rl.prompt()
+    for await (const prompt of rl) {
       if (prompt.trim()) {
         await activeSession.processPrompt(prompt)
         await exposeListeningPorts()
       }
+      rl.prompt()
     }
+    await cleanup()
   } catch (error) {
     // Deleting the sandbox on Ctrl+C also closes the Letta Code PTY; the cleanup
     // already under way exits.
