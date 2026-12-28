@@ -97,7 +97,7 @@ Model-driven GUI runs are not deterministic: the same prompt will not produce th
 
 ## What changed for v2
 
-- `daytona-claude-toolsets` 2.1 or later and `daytona` 2.19.0 without the `v0-sdk` extra (were 1.x and `daytona[v0-sdk]` 2.1.0).
+- `daytona-claude-toolsets` 2.1 or a later 2.x and `daytona` 2.19.0 without the `v0-sdk` extra (were 1.x and `daytona[v0-sdk]` 2.1.0).
 - The sandbox boots the Chromium image from `chromium_image`, because the v2 default image has no Chromium.
 - The desktop is 1280x720 instead of 1280x800, and the drawing band in `TASK` moved to 100 to 550 pixels from the top.
 - Chromium runs in kiosk mode on the desktop's X display, which the script looks up (`:99` on v2; v0 used a maximized window on `:0`), started with `sandbox.process.start` instead of an async process session. The script waits for the "Paint" window instead of Chromium's debugging port, so Chromium no longer opens a debugging port.
