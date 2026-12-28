@@ -52,7 +52,7 @@ When this example is run, the agent follows the following workflow:
 3. The host attaches via the OpenCode SDK through the server's private preview URL, sending the preview token in the `X-Daytona-Preview-Token` header, and enters an interactive loop.
 4. User queries are passed to the agent, tool events are streamed, and the result is displayed.
 5. After each query, every port between 3000 and 9999 that a service listens on is exposed as a private preview URL. The links the agent shares open in your browser after you sign in to Daytona. To share a preview with someone without a Daytona account, expose the port publicly with `sandbox.ports.expose(port, { public: true })` or create a [signed preview URL](https://www.daytona.com/docs/preview#create-signed-preview-urls) with `sandbox.ports.signedPreviewLink(port, { expiresInSeconds: 3600 })` (signed URLs expire after 60 seconds by default).
-6. When the script is terminated, the sandbox is deleted.
+6. When the script exits, it deletes the sandbox and waits for the delete to finish: on Ctrl+C, when the input ends (Ctrl+D or the end of piped input, after the current query), on `SIGTERM` or a closed terminal, and on an error.
 
 ## Optional: use your own provider key as a Daytona Secret
 
@@ -85,10 +85,12 @@ To use a paid provider such as Anthropic instead of the free models, keep the ke
 2. In `src/index.ts`, attach the Secret under the environment variable name OpenCode reads:
 
    ```diff
-    sandbox = await daytona.v2.create(image.id, {
+    creating = daytona.v2.create(image.id, {
    +  secrets: [{ name: 'anthropic-api-key', env: 'ANTHROPIC_API_KEY' }],
       // Delete the sandbox after one hour, even if the cleanup handler never runs
       lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
+    })
+    sandbox = await creating
    ```
 
 3. In `src/server.ts`, select an Anthropic model in the OpenCode config:

@@ -60,32 +60,43 @@ async function main() {
   }
 
   let sandbox: Sandbox | undefined
+  let creating: Promise<Sandbox> | undefined
+  let exiting: Promise<void> | undefined
 
-  // Reusable cleanup handler to delete the sandbox on exit
-  const cleanup = async () => {
-    try {
-      console.log('\nCleaning up...')
-      if (sandbox) await sandbox.delete()
-    } catch (e) {
-      console.error('Error deleting sandbox:', e)
-    } finally {
-      process.exit(0)
-    }
+  // Cleanup handler: deletes the sandbox, then exits. However often it is called, it deletes
+  // the sandbox once and exits only after the delete has finished.
+  const cleanup = (exitCode = 0) =>
+    (exiting ??= (async () => {
+      try {
+        console.log('\nCleaning up...')
+        // On a signal during sandbox creation, wait for the sandbox, then delete it
+        const created = sandbox ?? (await creating?.catch(() => undefined))
+        if (created) await created.delete()
+      } catch (e) {
+        console.error('Error deleting sandbox:', e)
+      }
+      process.exit(exitCode)
+    })())
+
+  // Register the cleanup handler for Ctrl+C, kill and a closed terminal before creating the sandbox.
+  // The handlers stay registered, so a repeated signal cannot end the process while the sandbox is
+  // being deleted. Ctrl+C is the normal way to exit (code 0); the others exit with 128 + the signal number.
+  const exitCodes = { SIGINT: 0, SIGTERM: 143, SIGHUP: 129 }
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.on(signal, () => cleanup(exitCodes[signal]))
   }
 
   try {
     console.log('Creating sandbox...')
     // The agent needs Node.js, so the sandbox runs from the official Node.js image
     const image = await daytona.v2.images.pull('node:22-bookworm')
-    sandbox = await daytona.v2.create(image.id, {
+    creating = daytona.v2.create(image.id, {
       // OPENAI_API_KEY holds a placeholder; Daytona's proxy swaps in the real key on HTTPS requests to api.openai.com
       secrets: [{ name: SECRET_NAME, env: 'OPENAI_API_KEY' }],
       // Delete the sandbox after one hour, even if the cleanup handler never runs
       lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
     })
-
-    // Register cleanup handler on process exit
-    process.once('SIGINT', cleanup)
+    sandbox = await creating
 
     // Create the URL pattern for Daytona preview links
     // This is a URL where PORTNUMBER is a placeholder for the port number
@@ -121,20 +132,22 @@ async function main() {
     // Set up readline interface for user input
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
 
-    // Register cleanup handler on readline SIGINT
-    rl.once('SIGINT', cleanup)
+    // Register cleanup handler on readline SIGINT (Ctrl+C in a terminal)
+    rl.on('SIGINT', () => cleanup())
 
-    // Start the interactive prompt loop
+    // Start the interactive prompt loop; it ends when stdin closes (Ctrl+D or the end of piped input)
     console.log('Press Ctrl+C at any time to exit.')
-    while (true) {
-      const prompt = await new Promise<string>((resolve) => rl.question('User: ', resolve))
-      if (!prompt.trim()) continue
-      await processPrompt(prompt, sandbox)
+    rl.setPrompt('User: ')
+    rl.prompt()
+    for await (const prompt of rl) {
+      if (prompt.trim()) await processPrompt(prompt, sandbox)
+      rl.prompt()
     }
+    await cleanup()
   } catch (error) {
-    console.error('An error occurred:', error)
-    if (sandbox) await sandbox.delete()
-    process.exit(1)
+    // Deleting the sandbox in the cleanup handler ends a running turn's log stream
+    if (!exiting) console.error('An error occurred:', error)
+    await cleanup(1)
   }
 }
 

@@ -31,22 +31,33 @@ async function main() {
   }
 
   let sandbox: Sandbox | undefined
+  let creating: Promise<Sandbox> | undefined
   let session: GooseSession | undefined
+  let exiting: Promise<void> | undefined
 
-  let exiting = false
-  const cleanup = async (exitCode = 0) => {
-    if (exiting) return
-    exiting = true
-    try {
-      console.log('\nCleaning up...')
-      if (session) await session.cleanup()
-      // Deleting the sandbox also stops the servers started from Goose's start scripts.
-      if (sandbox) await sandbox.delete()
-    } catch (e) {
-      console.error('Error during cleanup:', e)
-    } finally {
+  // Cleanup handler: ends the session and deletes the sandbox, then exits. However often it is
+  // called, it cleans up once and exits only after the sandbox delete has finished.
+  const cleanup = (exitCode = 0) =>
+    (exiting ??= (async () => {
+      try {
+        console.log('\nCleaning up...')
+        if (session) await session.cleanup()
+        // On a signal during sandbox creation, wait for the sandbox, then delete it.
+        // Deleting the sandbox also stops the servers started from Goose's start scripts.
+        const created = sandbox ?? (await creating?.catch(() => undefined))
+        if (created) await created.delete()
+      } catch (e) {
+        console.error('Error during cleanup:', e)
+      }
       process.exit(exitCode)
-    }
+    })())
+
+  // Register the cleanup handler for Ctrl+C, kill and a closed terminal before creating the sandbox.
+  // The handlers stay registered, so a repeated signal cannot end the process while the sandbox is
+  // being deleted. Ctrl+C is the normal way to exit (code 0); the others exit with 128 + the signal number.
+  const exitCodes = { SIGINT: 0, SIGTERM: 143, SIGHUP: 129 }
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.on(signal, () => cleanup(exitCodes[signal]))
   }
 
   try {
@@ -64,7 +75,7 @@ async function main() {
     // after the first run.
     console.log('Creating sandbox...')
     const image = await daytona.v2.images.pull('node:22-bookworm')
-    sandbox = await daytona.v2.create(image.id, {
+    creating = daytona.v2.create(image.id, {
       env: {
         GOOSE_PROVIDER: 'openai',
         GOOSE_MODEL: 'gpt-4o',
@@ -77,10 +88,9 @@ async function main() {
       // cleans up. Raise timeoutSeconds for longer sessions.
       lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete' },
     })
+    sandbox = await creating
 
     const activeSandbox = sandbox
-
-    process.once('SIGINT', () => cleanup())
 
     console.log('Installing Goose CLI...')
     // CONFIGURE=false skips the installer's trailing `goose configure` step. Without
@@ -159,18 +169,22 @@ async function main() {
     }
 
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
-    rl.once('SIGINT', () => cleanup())
-    rl.once('close', () => cleanup())
+    // Ctrl+C at the prompt (readline turns it into its own SIGINT event in a terminal)
+    rl.on('SIGINT', () => cleanup())
 
     console.log('Agent ready. Press Ctrl+C at any time to exit.\n')
 
-    while (true) {
-      const prompt = await new Promise<string>((resolve) => rl.question('User: ', resolve))
+    // The prompt loop ends when stdin closes (Ctrl+D or the end of piped input), after the current turn
+    rl.setPrompt('User: ')
+    rl.prompt()
+    for await (const prompt of rl) {
       if (prompt.trim()) {
         await session.processPrompt(prompt)
         await startServerFromScript()
       }
+      rl.prompt()
     }
+    await cleanup()
   } catch (error) {
     // Deleting the sandbox on Ctrl+C also closes the PTY of a turn in flight; the
     // cleanup already under way exits.

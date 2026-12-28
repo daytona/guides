@@ -49,7 +49,7 @@ Two phases follow this pattern:
 - **Login** (`kiro-cli login --use-device-flow`, interactive) bridges your local stdin into the sandbox PTY in raw mode so you can pick a provider and complete sign-in. Kiro prints a URL and a one-time code; you approve in your own browser while the sandbox-side CLI polls AWS until it succeeds. `kiro-cli whoami` is the source of truth for success.
 - **Turns** (`kiro-cli chat --no-interactive --trust-all-tools "<prompt>"`, headless) stream Kiro's output back live and end when Kiro exits. No keyboard bridge. Every turn after the first adds `--resume`, which continues the most recent conversation from the working directory, so context carries across prompts.
 
-Kiro persists both the login and the conversation inside the sandbox, so login is one-time and later turns remember earlier ones. When you exit, the sandbox and everything stored inside it are deleted automatically.
+Kiro persists both the login and the conversation inside the sandbox, so login is one-time and later turns remember earlier ones. When the script exits, it deletes the sandbox and everything stored inside it, and waits for the delete to finish: on Ctrl+C, when the input ends (Ctrl+D or the end of piped input, after the current turn), on `SIGTERM` or a closed terminal, and on an error.
 
 ## Example Output
 

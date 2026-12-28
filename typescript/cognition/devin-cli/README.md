@@ -50,7 +50,7 @@ Three phases follow this pattern:
 - **One-time setup** (`devin setup`, interactive) lets you dismiss Devin's first-run onboarding wizard ("Skip for now" if you do not need a Git provider). Devin records `setup_complete` on disk, so later turns are not interrupted.
 - **Turns** (`devin -p "<prompt>" --permission-mode dangerous --respect-workspace-trust false`, headless) run the task and print Devin's output back when it finishes. No keyboard bridge. Every turn after the first adds `--continue`, which resumes the most recent session in the working directory, so context carries across prompts.
 
-When you exit, the sandbox and the credentials stored inside it are deleted automatically.
+When the script exits, it deletes the sandbox and the credentials stored inside it, and waits for the delete to finish: on Ctrl+C, when the input ends (Ctrl+D or the end of piped input, after the current turn), on `SIGTERM` or a closed terminal, and on an error.
 
 ## Example Output
 

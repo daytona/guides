@@ -31,21 +31,32 @@ async function main() {
   }
 
   let sandbox: Sandbox | undefined
+  let creating: Promise<Sandbox> | undefined
   let session: KimiSession | undefined
+  let exiting: Promise<void> | undefined
 
-  let exiting = false
-  const cleanup = async (exitCode = 0) => {
-    if (exiting) return
-    exiting = true
-    try {
-      console.log('\nCleaning up...')
-      if (session) await session.cleanup()
-      if (sandbox) await sandbox.delete()
-    } catch (e) {
-      console.error('Error during cleanup:', e)
-    } finally {
+  // Cleanup handler: ends the session and deletes the sandbox, then exits. However often it is
+  // called, it cleans up once and exits only after the sandbox delete has finished.
+  const cleanup = (exitCode = 0) =>
+    (exiting ??= (async () => {
+      try {
+        console.log('\nCleaning up...')
+        if (session) await session.cleanup()
+        // On a signal during sandbox creation, wait for the sandbox, then delete it.
+        const created = sandbox ?? (await creating?.catch(() => undefined))
+        if (created) await created.delete()
+      } catch (e) {
+        console.error('Error during cleanup:', e)
+      }
       process.exit(exitCode)
-    }
+    })())
+
+  // Register the cleanup handler for Ctrl+C, kill and a closed terminal before creating the sandbox.
+  // The handlers stay registered, so a repeated signal cannot end the process while the sandbox is
+  // being deleted. Ctrl+C is the normal way to exit (code 0); the others exit with 128 + the signal number.
+  const exitCodes = { SIGINT: 0, SIGTERM: 143, SIGHUP: 129 }
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.on(signal, () => cleanup(exitCodes[signal]))
   }
 
   try {
@@ -57,7 +68,7 @@ async function main() {
     // The default sandbox image (Debian with Python 3.12 and pip) has what the
     // Kimi CLI needs; the CLI requires Python 3.12 or newer.
     console.log('Creating sandbox...')
-    sandbox = await daytona.v2.create({
+    creating = daytona.v2.create({
       env: {
         KIMI_BASE_URL: 'https://api.moonshot.ai/v1',
         KIMI_MODEL_NAME: 'kimi-k3',
@@ -68,8 +79,7 @@ async function main() {
       // cleans up. Raise timeoutSeconds for longer sessions.
       lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete' },
     })
-
-    process.once('SIGINT', () => cleanup())
+    sandbox = await creating
 
     // pip's exit code is a reliable success signal, so it is asserted directly.
     // `--user` installs into the sandbox user's home even as root, so the version
@@ -96,16 +106,21 @@ async function main() {
     await session.initialize()
 
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
-    rl.once('SIGINT', () => cleanup())
+    // Ctrl+C at the prompt (readline turns it into its own SIGINT event in a terminal)
+    rl.on('SIGINT', () => cleanup())
 
     console.log('\nAgent ready. Press Ctrl+C at any time to exit.\n')
 
-    while (true) {
-      const prompt = await new Promise<string>((resolve) => rl.question('User: ', resolve))
+    // The prompt loop ends when stdin closes (Ctrl+D or the end of piped input), after the current turn
+    rl.setPrompt('User: ')
+    rl.prompt()
+    for await (const prompt of rl) {
       if (prompt.trim()) {
         await session.processPrompt(prompt)
       }
+      rl.prompt()
     }
+    await cleanup()
   } catch (error) {
     // Deleting the sandbox on Ctrl+C also closes the PTY of a turn in flight, which
     // ends that turn with a connection error; the cleanup already under way exits.
