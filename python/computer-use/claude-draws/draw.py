@@ -215,6 +215,8 @@ def launch_chromium(sandbox: Sandbox) -> None:
 def save_screenshot(sandbox: Sandbox, output_path: str) -> None:
     """Save the desktop as it looks now, as a PNG on this machine."""
     screenshot = sandbox.computer_use.screen.screenshot()
+    if not screenshot.screenshot:
+        raise RuntimeError("The sandbox returned an empty final screenshot")
     Path(output_path).write_bytes(base64.b64decode(screenshot.screenshot))
     print(f"screenshot: {output_path}")
 
