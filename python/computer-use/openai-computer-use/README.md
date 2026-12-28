@@ -84,7 +84,7 @@ Deleted sandbox sbx_…
 - Screenshots come from `computer_use.screen.screenshot()` (was `computer_use.screenshot.take_full_screen()`), clicks from `computer_use.mouse.click(x=..., y=...)` with keyword arguments, and the display from `computer_use.display.info()` (was `display.get_info()`).
 - The 20-second request timeout is set once on the client (`DaytonaConfig(request_timeout=...)`) instead of on every call.
 - The sandbox lifetime: v2 has no auto-stop or auto-delete interval, and a sandbox's lifetime cannot be turned off. The sandbox is deleted after 5 idle minutes or 10 minutes in total, instead of being stopped after 20 idle minutes and deleted an hour later.
-- Links point to `app.daytona.com`.
+- Dashboard links point to `app.daytona.com`; documentation links stay on `www.daytona.com`.
 
 ## Safety
 

@@ -108,6 +108,8 @@ def open_browser(sandbox):
         windows = sandbox.computer_use.display.windows().windows
         if any(window.title.startswith(START_TITLE) for window in windows):
             time.sleep(2)  # let the page finish drawing
+            if browser.get().state == "terminal":
+                raise RuntimeError("The browser exited while the page was opening.")
             return
         if browser.get().state == "terminal":
             raise RuntimeError("The browser exited before the page opened.")
