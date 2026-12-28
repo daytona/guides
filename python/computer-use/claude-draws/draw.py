@@ -1,9 +1,9 @@
 """Let Claude draw on a canvas sketchpad running in a Daytona sandbox desktop.
 
 The script creates a sandbox through `DaytonaComputer`, uploads the self-contained `paint.html`
-sketchpad next to this file, opens it in a visible Chromium window on the sandbox's X display, and
-hands the computer toolset to `client.beta.messages.tool_runner` with a fixed drawing task. The
-model then works the GUI the way a person would: screenshots, mouse drags and clicks on the
+sketchpad next to this file, opens it in a full-screen Chromium window on the sandbox's desktop,
+and hands the computer toolset to `client.beta.messages.tool_runner` with a fixed drawing task.
+The model then works the GUI the way a person would: screenshots, mouse drags and clicks on the
 palette. Every tool call it makes is printed as it happens.
 
 Usage:
@@ -13,42 +13,57 @@ Usage:
 It runs unattended: the `confirm` callable logs each action and approves it, which is only
 reasonable because the desktop is a throwaway sandbox that is deleted when the run ends.
 
-Needs `DAYTONA_API_KEY` and `ANTHROPIC_API_KEY`. `MODEL` picks the model.
+Needs `DAYTONA_API_KEY` and `ANTHROPIC_API_KEY`. `MODEL` picks the model, `MAX_TURNS` caps the
+loop, and `OUTPUT_PATH` saves a final screenshot of the desktop.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import os
-import secrets
-import shlex
 import time
 from pathlib import Path
 
 from anthropic import Anthropic
 from anthropic.tools.computer import BetaComputerConfirmContext
-from daytona.v0 import Sandbox, SessionExecuteRequest
+from daytona import Daytona
+from daytona.v2 import ImageBuilder, ProcessHandle, Sandbox
 from daytona_claude_toolsets import DaytonaComputer
 
 HERE = Path(__file__).resolve().parent
 PAINT_HTML = HERE / "paint.html"
 
-# Paths inside the sandbox. The profile doubles as HOME for the scrubbed Chromium environment.
-REMOTE_DIR = "/tmp/claude-draws"
-REMOTE_HTML = f"{REMOTE_DIR}/paint.html"
-PROFILE = "/tmp/claude-draws-profile"
-CHROMIUM = "chromium"
-SESSION_ID = "claude-draws-chromium"
+# Daytona's default image has a desktop but no Chromium, so the sandbox boots from an image that
+# adds it. The base is the default image (`daytona-base`), pinned by digest. The image is built in
+# your Daytona project on the first run and reused afterwards; give it a new name if you change
+# the recipe, because Daytona refuses to reuse a name for a different recipe.
+IMAGE_NAME = "claude-draws-chromium"
+IMAGE = ImageBuilder.from_registry(
+    "docker.io/daytonaio/sandbox@sha256:"
+    "e468231b6d2dff3375910e1d8f0b62f88a8af94ab7079fe230c85eff79852621"
+).run_commands(
+    "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "
+    "chromium fonts-liberation && rm -rf /var/lib/apt/lists/*"
+)
 
-# The desktop size the sandbox boots with, and the window Chromium opens at.
-WIDTH, HEIGHT = 1280, 800
+# Paths inside the sandbox. The sandbox user is root, with its home at /root. The profile doubles
+# as HOME for the scrubbed Chromium environment.
+REMOTE_DIR = "/root/claude-draws"
+REMOTE_HTML = f"{REMOTE_DIR}/paint.html"
+PROFILE = f"{REMOTE_DIR}/profile"
+CHROMIUM = "chromium"
+PROCESS_TAG = "claude-draws"
+
+# The desktop size. Daytona desktops run at 1024x768, 1280x720 or 1920x1080.
+WIDTH, HEIGHT = 1280, 720
 
 # The task is deliberately phrased against swatch LABELS, never positions: every swatch in
 # paint.html shows its color name as visible text and carries the same name in `data-color`, and
 # the palette scrolls horizontally, so a fixed coordinate would be meaningless. The drawing band is
-# the part of the screen the floating docks leave free at 1280x800.
-TASK = """The screen shows a sketchpad web app called Paint, already open and maximized. Draw in \
-it with the mouse.
+# the part of the screen the floating docks leave free at 1280x720.
+TASK = """The screen shows a sketchpad web app called Paint, already open and full screen. Draw \
+in it with the mouse.
 
 How the app works:
 
@@ -64,7 +79,7 @@ How to work:
 2. Choose colors by NAME, never by position. Scroll the palette sideways until the swatch whose \
 label you want is visible, then click that swatch. The readout in the top toolbar then shows the \
 selected color name, so you can confirm the click landed before you draw.
-3. Draw only in the middle band of the screen, roughly 120 to 620 pixels from the top. The \
+3. Draw only in the middle band of the screen, roughly 100 to 550 pixels from the top. The \
 floating toolbar and palette sit outside that band and will swallow clicks meant for the canvas.
 4. Drag the mouse to draw freehand. Hold shift and click to draw a straight line from the last \
 point you drew to the point you click, so shift-clicks chain into a polyline.
@@ -80,6 +95,16 @@ swatch labeled "teal".
 Take a screenshot when you are finished and describe what you drew."""
 
 
+def positive_integer(name: str, default: int) -> int:
+    """An environment variable that must hold a positive whole number, or `default` when unset."""
+    value = os.environ.get(name, "").strip()
+    if not value:
+        return default
+    if not value.isdigit() or int(value) < 1:
+        raise SystemExit(f"{name} must be a positive whole number, got {value!r}")
+    return int(value)
+
+
 def confirm(context: BetaComputerConfirmContext) -> bool:
     """Approve every action, after logging it. The desktop is a throwaway sandbox, and the run has
     to finish without a human at the keyboard."""
@@ -88,42 +113,66 @@ def confirm(context: BetaComputerConfirmContext) -> bool:
     return True
 
 
+def chromium_image(daytona: Daytona) -> str:
+    """Build the Chromium image once per Daytona project and return its id.
+
+    Building an image whose name and recipe already exist returns the existing image, so after
+    the first run this is a single quick request.
+    """
+    image = daytona.v2.images.build(IMAGE, name=IMAGE_NAME)
+    if image.status != "ready":
+        print(f"building the image {IMAGE_NAME} (first run only, under a minute)")
+        image = daytona.v2.images.get(image.id, wait="ready", timeout=900)
+    if image.status != "ready":
+        raise RuntimeError(
+            f"the image {IMAGE_NAME} is {image.status}: {image.error or 'no details'}. "
+            "Delete it in the Daytona dashboard and run again."
+        )
+    return image.id
+
+
 def upload_sketchpad(sandbox: Sandbox) -> None:
     """Put `paint.html` in the sandbox, next to the Chromium profile it will be opened from."""
-    sandbox.process.exec(f"mkdir -p -m 700 {shlex.quote(REMOTE_DIR)} {shlex.quote(PROFILE)}")
-    sandbox.fs.upload_file(PAINT_HTML.read_bytes(), REMOTE_HTML)
+    sandbox.fs.mkdir(REMOTE_DIR, mode="0700")
+    sandbox.fs.write_bytes(REMOTE_HTML, PAINT_HTML.read_bytes())
 
 
-def read_chromium_log(sandbox: Sandbox) -> str:
-    """Last lines of Chromium's log, for the readiness error. Best effort: the log is the
+def chromium_log(chromium: ProcessHandle) -> str:
+    """The first lines Chromium wrote, for the readiness error. Best effort: the log is the
     diagnosis, not the failure, so a sandbox too broken to read it still reports the timeout."""
     try:
-        result = sandbox.process.exec(f"tail -n 40 {shlex.quote(PROFILE)}/chromium.log", timeout=10)
+        frames = chromium.logs(limit=40).items
     except Exception as exc:  # noqa: BLE001 - never mask the timeout this is being attached to
         return f"<could not read the log: {exc}>"
-    output = (result.result or "").strip()
-    if result.exit_code != 0:
-        return f"<could not read the log: tail exited {result.exit_code}>"
-    return output or "<log is empty>"
+    return "".join(frame.data for frame in frames).strip() or "<log is empty>"
+
+
+def find_display(sandbox: Sandbox) -> str:
+    """The X display the sandbox desktop runs on, such as ":99".
+
+    Every running X display has a socket in /tmp/.X11-unix named after its number (`X99` is
+    display `:99`), so the guide reads it there instead of assuming a number.
+    """
+    sockets = sandbox.exec("ls /tmp/.X11-unix").stdout.split()
+    numbers = [name[1:] for name in sockets if name.startswith("X") and name[1:].isdigit()]
+    if not numbers:
+        raise RuntimeError("Found no X display in the sandbox: the desktop is not running")
+    return f":{numbers[0]}"
 
 
 def launch_chromium(sandbox: Sandbox) -> None:
-    """Open the uploaded sketchpad in a visible Chromium window on the sandbox's X display.
+    """Open the uploaded sketchpad in a full-screen Chromium window on the sandbox's desktop.
 
-    Chromium is a foreground GUI process that never returns, so it is started through an async
-    process session rather than `process.exec`, which would block until the browser exits. The
-    debugging port listens on loopback inside the sandbox and is used here only as a readiness
-    probe: once it answers, the window is up.
+    Chromium is a GUI process that never returns, so it is started in the background with
+    `process.start` rather than `exec`, which would wait until the browser exits. The window is
+    ready once the desktop lists a window with the page's title.
     """
-    port = 20000 + secrets.randbelow(20000)
     flags = [
-        # Bound to loopback explicitly: this endpoint can drive the browser, and it is only ever
-        # used from inside the sandbox as the readiness probe below.
-        "--remote-debugging-address=127.0.0.1",
-        f"--remote-debugging-port={port}",
         f"--user-data-dir={PROFILE}",
         f"--window-size={WIDTH},{HEIGHT}",
-        "--start-maximized",
+        # Kiosk mode fills the screen above the desktop's panels, with no title bar, tab strip,
+        # omnibox or warning bars, so the whole screen is the sketchpad.
+        "--kiosk",
         "--no-first-run",
         "--no-default-browser-check",
         "--disable-background-networking",
@@ -132,50 +181,73 @@ def launch_chromium(sandbox: Sandbox) -> None:
         "--disable-extensions",
         "--disable-sync",
         "--password-store=basic",
-        # Pages restored from the back-forward cache fire no load events to wait for.
-        "--disable-features=BackForwardCache",
-        # Chromium's own sandbox cannot start as root, and as the sandbox's regular user it needs
-        # unprivileged user namespaces, which Daytona sandboxes don't allow. The Daytona sandbox
-        # is the isolation either way.
+        # Chromium's own sandbox cannot start as root, which is the sandbox user. The Daytona
+        # sandbox is the isolation boundary.
         "--no-sandbox",
-        # App mode: no tab strip or omnibox, so the whole window is the sketchpad.
+        # App mode: the window shows just the page.
         f"--app=file://{REMOTE_HTML}",
     ]
     # `env -i` scrubs the environment so the browser starts from a known state, which means the X
-    # display has to be named explicitly. A Daytona sandbox desktop runs on `:0` — the same
-    # invariant the toolset's own input helper falls back to — and the computer-use API reports
-    # display geometry, not an X display string, so there is nothing to query. That server accepts
-    # local connections from the sandbox user without a cookie, so no `XAUTHORITY` is carried
-    # either. If any of that changed, Chromium would fail to connect and the probe below would
-    # raise with the log's last lines attached rather than hang.
-    env = [f"HOME={PROFILE}", "PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8", "DISPLAY=:0"]
-    command = (
-        f"env -i {' '.join(shlex.quote(e) for e in env)} {shlex.quote(CHROMIUM)} "
-        f"{' '.join(shlex.quote(f) for f in flags)} >{shlex.quote(PROFILE)}/chromium.log 2>&1"
-    )
-    sandbox.process.create_session(SESSION_ID)
-    sandbox.process.execute_session_command(
-        SESSION_ID, SessionExecuteRequest(command=command, run_async=True)
-    )
+    # display has to be named explicitly. If it were wrong, Chromium would exit without a window
+    # and the wait below would raise with its log attached rather than hang.
+    env = [
+        f"HOME={PROFILE}",
+        "PATH=/usr/local/bin:/usr/bin:/bin",
+        "LANG=C.UTF-8",
+        f"DISPLAY={find_display(sandbox)}",
+    ]
+    # An argument list, not a shell command, so nothing needs quoting.
+    chromium = sandbox.process.start(argv=["env", "-i", *env, CHROMIUM, *flags], tag=PROCESS_TAG)
     deadline = time.monotonic() + 60
-    # Two bounds keep the wait short: `--max-time` stops curl hanging on a port that accepts but
-    # never answers, and the exec timeout is whatever is left of the deadline — rounded up to a
-    # whole second so the last fraction is still probed and the timeout is never zero — rather
-    # than a fixed slice that could park here long after the deadline passed.
-    probe = f"curl -sf --max-time 2 -o /dev/null http://127.0.0.1:{port}/json/version"
-    while True:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            # `DaytonaComputer` deletes the sandbox as this unwinds, taking the log with it, so
-            # the log has to travel with the error: read it here, while it still exists, instead
-            # of pointing at a path that will be gone by the time anyone looks.
-            raise RuntimeError(
-                f"Chromium did not start in the sandbox. Last lines of {PROFILE}/chromium.log:\n"
-                f"{read_chromium_log(sandbox)}"
-            )
-        if sandbox.process.exec(probe, timeout=int(remaining) + 1).exit_code == 0:
+    while time.monotonic() < deadline:
+        windows = sandbox.computer_use.display.windows().windows
+        if any(window.title.startswith("Paint") for window in windows):
+            time.sleep(1)  # let the page finish its first paint
             return
+        if chromium.get().state == "terminal":
+            break  # Chromium exited: no window is coming
         time.sleep(0.5)
+    # `DaytonaComputer` deletes the sandbox as this unwinds, taking the log with it, so the log
+    # travels with the error.
+    raise RuntimeError(f"Chromium did not open the sketchpad. Its log:\n{chromium_log(chromium)}")
+
+
+def save_screenshot(sandbox: Sandbox, output_path: str) -> None:
+    """Save the desktop as it looks now, as a PNG on this machine."""
+    screenshot = sandbox.computer_use.screen.screenshot()
+    if not screenshot.screenshot:
+        raise RuntimeError("The sandbox returned an empty final screenshot")
+    Path(output_path).write_bytes(base64.b64decode(screenshot.screenshot))
+    print(f"screenshot: {output_path}")
+
+
+def draw(
+    computer: DaytonaComputer, client: Anthropic, max_turns: int, output_path: str | None
+) -> None:
+    """Run the model's drawing loop on the open sketchpad and print every step."""
+    runner = client.beta.messages.tool_runner(
+        model=os.environ.get("MODEL", "claude-sonnet-5-6"),
+        max_tokens=4096,
+        max_iterations=max_turns,
+        tools=[computer],
+        messages=[{"role": "user", "content": TASK}],
+    )
+    turns = input_tokens = output_tokens = 0
+    for message in runner:
+        # Each assistant turn reports only its own usage, so the run total is the sum over the
+        # loop. Cache and server-tool counters are separate fields and are not included here.
+        turns += 1
+        input_tokens += message.usage.input_tokens
+        output_tokens += message.usage.output_tokens
+        for block in message.content:
+            if block.type == "text":
+                print(f"[text] {block.text}")
+            elif block.type == "tool_use":
+                print(f"[{block.name}] {json.dumps(block.input)}")
+    if output_path:
+        save_screenshot(computer.sandbox, output_path)
+    print(f"turns: {turns}")
+    print(f"tokens: {input_tokens} input, {output_tokens} output")
 
 
 def main() -> None:
@@ -187,32 +259,24 @@ def main() -> None:
             f"{PAINT_HTML} is missing. Run this example from its checkout: clone the repo, "
             "`pip install -e .`, then `python draw.py` from this directory."
         )
+    max_turns = positive_integer("MAX_TURNS", 120)
+    output_path = os.environ.get("OUTPUT_PATH")
     client = Anthropic()
-    # DaytonaComputer creates the sandbox, starts its desktop, and deletes the sandbox on exit.
-    with DaytonaComputer(confirm=confirm, resolution=(WIDTH, HEIGHT)) as computer:
-        print(f"sandbox {computer.sandbox.id}, screen {computer.width}x{computer.height}")
-        upload_sketchpad(computer.sandbox)
-        launch_chromium(computer.sandbox)
-        print(f"sketchpad open at file://{REMOTE_HTML}; handing the desktop to the model")
-        runner = client.beta.messages.tool_runner(
-            model=os.environ.get("MODEL", "claude-sonnet-5-5"),
-            max_tokens=4096,
-            max_iterations=120,
-            tools=[computer],
-            messages=[{"role": "user", "content": TASK}],
-        )
-        input_tokens = output_tokens = 0
-        for message in runner:
-            # Each assistant turn reports only its own usage, so the run total is the sum over the
-            # loop. Cache and server-tool counters are separate fields and are not included here.
-            input_tokens += message.usage.input_tokens
-            output_tokens += message.usage.output_tokens
-            for block in message.content:
-                if block.type == "text":
-                    print(f"[text] {block.text}")
-                elif block.type == "tool_use":
-                    print(f"[{block.name}] {json.dumps(block.input)}")
-        print(f"tokens: {input_tokens} input, {output_tokens} output")
+    with Daytona() as daytona:
+        image = chromium_image(daytona)
+        # DaytonaComputer creates the sandbox, starts its desktop, and deletes the sandbox on
+        # exit, or after 15 idle minutes if this script is killed.
+        with DaytonaComputer(
+            daytona=daytona,
+            create_params={"image": image},
+            resolution=(WIDTH, HEIGHT),
+            confirm=confirm,
+        ) as computer:
+            print(f"sandbox {computer.sandbox.id}, screen {computer.width}x{computer.height}")
+            upload_sketchpad(computer.sandbox)
+            launch_chromium(computer.sandbox)
+            print(f"sketchpad open at file://{REMOTE_HTML}; handing the desktop to the model")
+            draw(computer, client, max_turns, output_path)
 
 
 if __name__ == "__main__":
