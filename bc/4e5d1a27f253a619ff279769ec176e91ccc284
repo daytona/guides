@@ -1,0 +1,121 @@
+python/dspy-rlms/daytona_interpreter.py
+  s_8b8e64d6808035::t_92d90a843a5d4a 22-23
+  s_8b8e64d6808035::t_9fd81876d37017 269-270,343,352-354
+typescript/openclaw/src/index.ts
+  s_8b8e64d6808035::t_c24d5bf2bd8a7d 193
+  s_8b8e64d6808035::t_93cf75249ac6ac 8,194
+python/ai-data-analyst/README.md
+  s_8b8e64d6808035::t_a5ec3b31d24930 74
+python/ai-data-analyst/ai_data_analyst.py
+  s_8b8e64d6808035::t_485be26683d860 13,56-57
+python/anakin/research-agent/README.md
+  s_8b8e64d6808035::t_9d444432d48a28 70
+python/anakin/research-agent/research_agent.py
+  s_8b8e64d6808035::t_a56886b205ed35 22,323-328
+python/claude/claude-managed-agents/README.md
+  s_8b8e64d6808035::t_d3b264e6841182 140,149-150
+python/dspy-rlms/README.md
+  s_8b8e64d6808035::t_4787b6b81a3cc6 16,225,228-229,232
+python/fireworks/coding-agent/README.md
+  s_8b8e64d6808035::t_1134c0ae6a1049 72,77-81
+python/fireworks/coding-agent/main.py
+  s_8b8e64d6808035::t_07fcc39d302b57 19,75-80
+python/langgraph/plan-and-execute-data-agent/README.md
+  s_8b8e64d6808035::t_e63076f65ae9b7 77
+python/langgraph/plan-and-execute-data-agent/main.py
+  s_8b8e64d6808035::t_7de17cd43adcf4 18,132-133
+python/notte/browser-testing/README.md
+  s_8b8e64d6808035::t_b485f8d0a76e1f 62
+python/notte/browser-testing/browser_test.py
+  s_8b8e64d6808035::t_c88e1be8f19437 15,134-135
+python/recursive-language-models/README.md
+  s_8b8e64d6808035::t_9d3f8ffb3c078e 80
+python/recursive-language-models/rlm/sandbox.py
+  s_8b8e64d6808035::t_9a8735ff1fb685 15,103-108
+typescript/ai-data-analyst/README.md
+  s_8b8e64d6808035::t_458cfcb5cf098b 53
+typescript/ai-data-analyst/index.ts
+  s_8b8e64d6808035::t_d7c175f2eb2900 7,57-58
+typescript/amp/amp-sdk/README.md
+  s_8b8e64d6808035::t_13c6d19dcdf23f 58
+typescript/amp/amp-sdk/src/index.ts
+  s_8b8e64d6808035::t_2780b5fc98dcc0 7,71-72
+typescript/anchor/cloud-browser/README.md
+  s_8b8e64d6808035::t_dfc1f2d2a055c3 72
+typescript/anchor/cloud-browser/src/index.ts
+  s_8b8e64d6808035::t_592c43ce2fc59e 7,80-81
+typescript/anthropic/multi-agent-claude-sdk/README.md
+  s_8b8e64d6808035::t_6610cf191553b5 80
+typescript/anthropic/multi-agent-claude-sdk/src/index.ts
+  s_8b8e64d6808035::t_9645a344caf3c4 7,224-225
+typescript/anthropic/single-claude-agent-sdk/README.md
+  s_8b8e64d6808035::t_65dc285899d484 65
+typescript/anthropic/single-claude-agent-sdk/src/index.ts
+  s_8b8e64d6808035::t_fded33ae69a7d6 7,120-121
+typescript/cognition/devin-cli/README.md
+  s_8b8e64d6808035::t_21168422d447de 43
+typescript/cognition/devin-cli/src/index.ts
+  s_8b8e64d6808035::t_05c4267bd49090 7,49-50
+typescript/flue/.flue/agents/bug-fix.ts
+  s_8b8e64d6808035::t_efd6516e6669a5 7,75-76
+typescript/flue/README.md
+  s_8b8e64d6808035::t_6a31ec13bcdaca 302
+typescript/gemini/gemini-cli/README.md
+  s_8b8e64d6808035::t_e630c0bda5f5f4 68
+typescript/gemini/gemini-cli/src/index.ts
+  s_8b8e64d6808035::t_17f401a5e673fa 7,66-67
+typescript/goose/goose-cli/README.md
+  s_8b8e64d6808035::t_32f1f23508bc79 67
+typescript/goose/goose-cli/src/index.ts
+  s_8b8e64d6808035::t_aa2bc13f4dbc5e 7,78-79
+typescript/kimi/kimi-cli/README.md
+  s_8b8e64d6808035::t_3748d4035444b7 71
+typescript/kimi/kimi-cli/src/index.ts
+  s_8b8e64d6808035::t_12f3b3e67587d9 7,69-70
+typescript/kiro/kiro-cli/README.md
+  s_8b8e64d6808035::t_8f28015e7966ab 43
+typescript/kiro/kiro-cli/src/index.ts
+  s_8b8e64d6808035::t_fbb5a3c828c175 7,52-53
+typescript/letta-code/README.md
+  s_8b8e64d6808035::t_4f2b3e51a613c5 70
+typescript/letta-code/src/index.ts
+  s_8b8e64d6808035::t_4674a5142e8bce 7,102-103
+typescript/mastra/coding-agent/README.md
+  s_8b8e64d6808035::t_0bfb91bdbf5ec6 76
+typescript/mastra/coding-agent/src/mastra/tools/daytona/tools.ts
+  s_8b8e64d6808035::t_6285976bc7c89f 17,57-58
+typescript/openai/codex-sdk/README.md
+  s_8b8e64d6808035::t_b2f50d7fd3ba7e 65
+typescript/openai/codex-sdk/src/index.ts
+  s_8b8e64d6808035::t_7fecf2302bfdb4 7,85-86
+typescript/openclaw/README.md
+  s_8b8e64d6808035::t_e0772ecdf941e2 97
+typescript/opencode/opencode-sdk/README.md
+  s_8b8e64d6808035::t_2c74bf5d119a7e 50,91-92
+typescript/opencode/opencode-sdk/src/index.ts
+  s_8b8e64d6808035::t_ac927e8d43770a 7,45-46
+typescript/opencode/opencode-web/README.md
+  s_8b8e64d6808035::t_704ad65cde163e 51,94-95
+typescript/opencode/opencode-web/src/index.ts
+  s_8b8e64d6808035::t_33108b6726a457 7,47-48
+typescript/vercel-ai-sdk/multi-language-benchmark-agent/README.md
+  s_8b8e64d6808035::t_33d139d29bd418 52
+typescript/vercel-ai-sdk/multi-language-benchmark-agent/src/index.ts
+  s_8b8e64d6808035::t_09ee0230547806 8,59-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bc4e5d1a27f253a619ff279769ec176e91ccc284",
+  "prompts": {},
+  "sessions": {
+    "s_8b8e64d6808035": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d4292e863ffeGHvsLoWvnBjbJt",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
