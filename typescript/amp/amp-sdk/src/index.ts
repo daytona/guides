@@ -7,6 +7,7 @@ import { Daytona } from '@daytona/sdk'
 import { Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
 import * as readline from 'readline'
+import { ensureSecret, SECRET_NAME } from './secret.js'
 import { AmpSession } from './session.js'
 
 // Load environment variables from .env file
@@ -27,18 +28,16 @@ async function main() {
     process.exit(1)
   }
 
-  // Check for Amp API key
-  if (!process.env.SANDBOX_AMP_API_KEY) {
-    console.error('Error: SANDBOX_AMP_API_KEY environment variable is not set')
-    console.error('Please create a .env file with your Amp API key')
-    console.error('')
-    console.error('Note: Amp execute mode requires paid credits.')
-    console.error('Add credits at https://ampcode.com/pay before running this example.')
-    process.exit(1)
-  }
-
   // Initialize the Daytona client
   const daytona = new Daytona({ apiKey })
+
+  // Store the Amp key as a Daytona Secret; the sandbox only ever gets a placeholder for it
+  try {
+    await ensureSecret(daytona, process.env.AMP_API_KEY)
+  } catch (error) {
+    console.error(`Error: ${error instanceof Error ? error.message : error}`)
+    process.exit(1)
+  }
 
   let sandbox: Sandbox | undefined
 
@@ -58,14 +57,15 @@ async function main() {
   }
 
   try {
-    // Create a new Daytona sandbox with Amp API key. The Amp CLI is installed with npm
+    // Create a new Daytona sandbox with the Amp Secret attached. The Amp CLI is installed with npm
     // and the default sandbox image has no Node.js, so the sandbox boots from the
     // official Node.js image. Pulling the same reference again returns the image
     // already registered, so the pull is quick after the first run.
     console.log('Creating sandbox...')
     const image = await daytona.v2.images.pull('node:22-bookworm')
     sandbox = await daytona.v2.create(image.id, {
-      env: { AMP_API_KEY: process.env.SANDBOX_AMP_API_KEY },
+      // AMP_API_KEY holds a placeholder; Daytona's proxy swaps in the real key on HTTPS requests to ampcode.com
+      secrets: [{ name: SECRET_NAME, env: 'AMP_API_KEY' }],
       // Delete the sandbox one hour after creation, even if this script never
       // cleans up. Raise timeoutSeconds for longer sessions.
       lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete' },
