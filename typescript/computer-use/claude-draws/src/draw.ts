@@ -26,8 +26,6 @@ const REMOTE_HTML = `${REMOTE_DIR}/paint.html`
 const PROFILE = `${REMOTE_DIR}/profile`
 const CHROMIUM = 'chromium'
 const PROCESS_TAG = 'claude-draws'
-// The X display the sandbox desktop runs on.
-const DISPLAY = ':99'
 
 // The desktop size the sandbox boots with, and the window Chromium opens at.
 const WIDTH = 1280
@@ -88,6 +86,21 @@ async function uploadSketchpad(sandbox: Sandbox): Promise<void> {
   await sandbox.fs.uploadFile(PAINT_HTML, REMOTE_HTML)
 }
 
+/**
+ * The X display the sandbox desktop runs on, such as ":99". Every running X display has a socket in
+ * /tmp/.X11-unix named after its number (`X99` is display `:99`), so the guide reads it there instead
+ * of assuming a number.
+ */
+async function findDisplay(sandbox: Sandbox): Promise<string> {
+  const { stdout } = await sandbox.exec('ls /tmp/.X11-unix')
+  const numbers = stdout
+    .split(/\s+/)
+    .filter((name) => /^X\d+$/.test(name))
+    .map((name) => name.slice(1))
+  if (numbers.length === 0) throw new Error('Found no X display in the sandbox: the desktop is not running')
+  return `:${numbers[0]}`
+}
+
 async function launchChromium(sandbox: Sandbox): Promise<void> {
   const flags = [
     `--user-data-dir=${PROFILE}`,
@@ -106,7 +119,12 @@ async function launchChromium(sandbox: Sandbox): Promise<void> {
     '--no-sandbox',
     `--app=file://${REMOTE_HTML}`,
   ]
-  const environment = [`HOME=${PROFILE}`, 'PATH=/usr/local/bin:/usr/bin:/bin', 'LANG=C.UTF-8', `DISPLAY=${DISPLAY}`]
+  const environment = [
+    `HOME=${PROFILE}`,
+    'PATH=/usr/local/bin:/usr/bin:/bin',
+    'LANG=C.UTF-8',
+    `DISPLAY=${await findDisplay(sandbox)}`,
+  ]
   // A background process: Chromium runs until the sandbox is deleted.
   const chromium = await sandbox.process.start(
     { argv: ['env', '-i', ...environment, CHROMIUM, ...flags] },

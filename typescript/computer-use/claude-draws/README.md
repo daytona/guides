@@ -94,7 +94,7 @@ Model-driven GUI runs are not deterministic: the same prompt will not produce th
 
 - **Image:** Daytona's default image has no Chromium (its desktop comes with Firefox). The script builds `claude-draws-chromium`, the default image plus Debian's `chromium` and fonts, with `ImageBuilder` and passes it to `DaytonaComputer` as `createParams.image`. The first run builds it, which takes under a minute; later runs reuse it. The Python version of this example builds the same image under the same name, so the two share it. To remove it, delete it in the [Daytona Dashboard](https://app.daytona.com/dashboard); the next run builds it again.
 - **Lifetime:** `DaytonaComputer` creates the sandbox and deletes it when the run ends. If the script is killed before that, Daytona deletes the sandbox after 15 idle minutes (and after one day in any case). Every sandbox it creates has the label `created-by=daytona-claude-toolsets`.
-- **Desktop:** the desktop runs at 1280x720 on X display `:99`. Daytona v2 desktops run at 1024x768, 1280x720 or 1920x1080. Chromium opens in kiosk mode, so the page covers the whole screen.
+- **Desktop:** the desktop runs at 1280x720. The script finds its X display (`:99` today) from the socket in `/tmp/.X11-unix` instead of assuming a number. Daytona v2 desktops run at 1024x768, 1280x720 or 1920x1080. Chromium opens in kiosk mode, so the page covers the whole screen.
 - **Paths:** the sandbox user is `root`. The sketchpad goes to `/root/claude-draws/paint.html`, and Chromium keeps its profile in `/root/claude-draws/profile`.
 
 ## What changed for v2
@@ -102,7 +102,7 @@ Model-driven GUI runs are not deterministic: the same prompt will not produce th
 - `@daytona/claude-toolsets` 3.x and `@daytona/sdk` 2.19.0 (were 2.x and 2.1.0).
 - The sandbox boots the `claude-draws-chromium` image, because the v2 default image has no Chromium.
 - The desktop is 1280x720 instead of 1280x800, and the drawing band in `TASK` moved to 100 to 550 pixels from the top.
-- Chromium runs in kiosk mode on display `:99` (was a maximized window on `:0`), started with `sandbox.process.start` instead of an async process session. The script waits for the "Paint" window instead of Chromium's debugging port, so Chromium no longer opens a debugging port.
+- Chromium runs in kiosk mode on the desktop's X display, which the script looks up (`:99` on v2; v0 used a maximized window on `:0`), started with `sandbox.process.start` instead of an async process session. The script waits for the "Paint" window instead of Chromium's debugging port, so Chromium no longer opens a debugging port.
 - Files live under `/root` (was `/tmp`), uploaded with `sandbox.fs.uploadFile`.
 - The default model is `claude-sonnet-5-6`.
 
