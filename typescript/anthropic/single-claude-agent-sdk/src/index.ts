@@ -10,6 +10,7 @@ import * as readline from 'readline'
 
 // Load environment variables from .env file
 dotenv.config()
+import { ensureSecret, SECRET_NAME } from './secret'
 import { renderMarkdown } from './utils'
 
 // Printed by the sandbox agent (src/coding_agent.py) when it is ready for the next prompt
@@ -68,15 +69,16 @@ async function main() {
     process.exit(1)
   }
 
-  // Check for Anthropic API key
-  if (!process.env.SANDBOX_ANTHROPIC_API_KEY) {
-    console.error('Error: SANDBOX_ANTHROPIC_API_KEY environment variable is not set')
-    console.error('Please create a .env file with your Anthropic API key')
-    process.exit(1)
-  }
-
   // Initialize the Daytona client
   const daytona = new Daytona({ apiKey })
+
+  // Store the Anthropic key as a Daytona Secret; the sandbox only ever gets a placeholder for it
+  try {
+    await ensureSecret(daytona, process.env.ANTHROPIC_API_KEY)
+  } catch (error) {
+    console.error(`Error: ${error instanceof Error ? error.message : error}`)
+    process.exit(1)
+  }
 
   let sandbox: Sandbox | undefined
   let exiting = false
@@ -98,9 +100,8 @@ async function main() {
     // Create a new Daytona sandbox from the default image, which has Python 3.12 and pip
     console.log('Creating sandbox...')
     sandbox = await daytona.v2.create({
-      env: {
-        ANTHROPIC_API_KEY: process.env.SANDBOX_ANTHROPIC_API_KEY,
-      },
+      // ANTHROPIC_API_KEY holds a placeholder; Daytona's proxy swaps in the real key on HTTPS requests to api.anthropic.com
+      secrets: [{ name: SECRET_NAME, env: 'ANTHROPIC_API_KEY' }],
       // Claude Code is memory intensive, so we reserve 4 GiB of memory and 1 core (2 vCPUs)
       resources: { cpu: 1, memoryMib: 4096 },
       // Delete the sandbox after one hour, even if the cleanup handler never runs
