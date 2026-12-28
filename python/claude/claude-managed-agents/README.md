@@ -227,7 +227,7 @@ The SDK's `bash` tool removes `ANTHROPIC_*` variables from its shell, but agent 
 - If the key may have been exposed, revoke it and generate a new one in the Claude Console.
 - Keep `DAYTONA_API_KEY`, `ANTHROPIC_API_KEY`, and `ANTHROPIC_WEBHOOK_SECRET` on the host. The orchestrator never passes them into the sandbox.
 
-If your workloads work through the proxy, you can attach the key as a Secret allowed for `api.anthropic.com` instead (see [substitution scope](https://www.daytona.com/docs/secrets#substitution-scope)). Sandboxes that already exist, including prepared ones, need the Secret attached too.
+If your workloads work through the proxy, you can change the reference to use a Secret instead. Store the key as a Secret allowed for `api.anthropic.com`, attach it to each session sandbox as `ANTHROPIC_ENVIRONMENT_KEY` (with `secrets` when the sandbox is created, or `replace_secrets` for sandboxes that already exist, including prepared ones), and remove the key from the environment the orchestrator passes when it starts the runner. The runner then sends the placeholder, and the proxy replaces it only on requests to `api.anthropic.com` (see [substitution scope](https://www.daytona.com/docs/secrets#substitution-scope)). Attaching a Secret without these code changes does not change how the reference authenticates.
 
 ## Production notes
 
