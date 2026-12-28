@@ -40,20 +40,33 @@ async function main() {
   }
 
   let sandbox: Sandbox | undefined
+  let creating: Promise<Sandbox> | undefined
+  let ampSession: AmpSession | undefined
+  let exiting: Promise<void> | undefined
 
-  // Reusable cleanup handler to delete the sandbox on exit
-  let exiting = false
-  const cleanup = async () => {
-    if (exiting) return
-    exiting = true
-    try {
-      console.log('\nCleaning up...')
-      if (sandbox) await sandbox.delete()
-    } catch (e) {
-      console.error('Error deleting sandbox:', e)
-    } finally {
-      process.exit(0)
-    }
+  // Cleanup handler: deletes the PTY session and the sandbox, then exits. However often it is
+  // called, it cleans up once and exits only after the sandbox delete has finished.
+  const cleanup = (exitCode = 0) =>
+    (exiting ??= (async () => {
+      try {
+        console.log('\nCleaning up...')
+        if (ampSession) await ampSession.cleanup()
+        // On a signal during sandbox creation, wait for the sandbox, then delete it.
+        // Deleting the sandbox also stops the servers started from Amp's start scripts
+        const created = sandbox ?? (await creating?.catch(() => undefined))
+        if (created) await created.delete()
+      } catch (e) {
+        console.error('Error during cleanup:', e)
+      }
+      process.exit(exitCode)
+    })())
+
+  // Register the cleanup handler for Ctrl+C, kill and a closed terminal before creating the sandbox.
+  // The handlers stay registered, so a repeated signal cannot end the process while the sandbox is
+  // being deleted. Ctrl+C is the normal way to exit (code 0); the others exit with 128 + the signal number.
+  const exitCodes = { SIGINT: 0, SIGTERM: 143, SIGHUP: 129 }
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.on(signal, () => cleanup(exitCodes[signal]))
   }
 
   try {
@@ -63,17 +76,15 @@ async function main() {
     // already registered, so the pull is quick after the first run.
     console.log('Creating sandbox...')
     const image = await daytona.v2.images.pull('node:22-bookworm')
-    sandbox = await daytona.v2.create(image.id, {
+    creating = daytona.v2.create(image.id, {
       // AMP_API_KEY holds a placeholder; Daytona's proxy swaps in the real key on HTTPS requests to ampcode.com
       secrets: [{ name: SECRET_NAME, env: 'AMP_API_KEY' }],
       // Delete the sandbox one hour after creation, even if this script never
       // cleans up. Raise timeoutSeconds for longer sessions.
       lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete' },
     })
+    sandbox = await creating
     const activeSandbox = sandbox
-
-    // Register cleanup handler on process exit
-    process.once('SIGINT', cleanup)
 
     // Install Amp CLI in the sandbox
     console.log('Installing Amp CLI...')
@@ -103,7 +114,7 @@ async function main() {
       'Start the conversation with a greeting and ask the user what they would like to do.',
     ].join(' ')
 
-    const ampSession = new AmpSession(activeSandbox, home)
+    ampSession = new AmpSession(activeSandbox, home)
     await ampSession.initialize({
       systemPrompt: defaultSystemPrompt,
     })
@@ -146,42 +157,25 @@ async function main() {
     // Set up readline interface for user input
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
 
-    // Enhanced cleanup handler to also cleanup the PTY session
-    const cleanupWithSession = async () => {
-      if (exiting) return
-      exiting = true
-      try {
-        console.log('\nCleaning up...')
-        await ampSession.cleanup()
-        // Deleting the sandbox also stops the servers started from Amp's start scripts
-        if (sandbox) await sandbox.delete()
-      } catch (e) {
-        console.error('Error during cleanup:', e)
-      } finally {
-        process.exit(0)
-      }
-    }
+    // Register cleanup handler on readline SIGINT (Ctrl+C in a terminal)
+    rl.on('SIGINT', () => cleanup())
 
-    // Re-register cleanup handler with PTY cleanup
-    process.removeAllListeners('SIGINT')
-    process.once('SIGINT', cleanupWithSession)
-    rl.once('SIGINT', cleanupWithSession)
-
-    // Start the interactive prompt loop
-    while (true) {
-      const prompt = await new Promise<string>((resolve) => rl.question('User: ', resolve))
+    // Start the interactive prompt loop; it ends when stdin closes (Ctrl+D or the end of piped input)
+    rl.setPrompt('User: ')
+    rl.prompt()
+    for await (const prompt of rl) {
       if (prompt.trim()) {
         await ampSession.processPrompt(prompt)
         await startServerFromScript()
       }
+      rl.prompt()
     }
+    await cleanup()
   } catch (error) {
     // Deleting the sandbox on Ctrl+C also closes the PTY of a turn in flight; the
     // cleanup already under way exits.
-    if (exiting) return
-    console.error(error)
-    if (sandbox) await sandbox.delete()
-    process.exit(1)
+    if (!exiting) console.error(error)
+    await cleanup(1)
   }
 }
 
