@@ -1,0 +1,19 @@
+typescript/kiro/kiro-cli/src/index.ts
+  s_bad2860bc8802a::t_bf5655d367abba 33-35,38-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2c2bf3abfd8e40f8c77cd72d371f5d3eb3b4a9a0",
+  "prompts": {},
+  "sessions": {
+    "s_bad2860bc8802a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d42a2f02fffeSjXkYJK6cQKhax",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
