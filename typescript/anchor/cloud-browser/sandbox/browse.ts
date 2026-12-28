@@ -5,7 +5,7 @@
 
 import { agentTask, client, Sessions } from 'anchorbrowser'
 
-// The raw SDK reads ANCHORBROWSER_API_KEY. The host aliases it from ANCHOR_API_KEY.
+// The SDK reads ANCHORBROWSER_API_KEY: a Daytona Secret placeholder, not the real key
 client.setConfig({ auth: () => process.env.ANCHORBROWSER_API_KEY })
 
 const session = await Sessions.createSession({
@@ -21,7 +21,7 @@ if (!sessionId) {
   throw new Error('Anchor session did not return an id')
 }
 
-// cdp_url carries the API key in the query string. Print the live view only.
+// cdp_url carries the key (here, its placeholder) in the query string. Print the live view only.
 // A missing live view is non-fatal: the session still has to be deleted.
 const liveViewUrl = session.data?.live_view_url
 if (liveViewUrl) {
