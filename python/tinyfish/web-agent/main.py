@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from daytona import Daytona, DaytonaForbiddenError, DaytonaNotFoundError
+from daytona.v2 import DISABLED
 from dotenv import load_dotenv
 
 SECRET_NAME = "TINYFISH_API_KEY"
@@ -77,6 +78,9 @@ def run_in_sandbox(daytona: Daytona) -> None:
             "TF_CLIENT_VERSION": "0.1.0",
         },
         secrets=[SECRET_NAME],
+        # Delete the sandbox after one hour, even if the cleanup below never runs
+        # No idle timeout, not even a project default: a quiet stretch must not delete the sandbox early
+        lifecycle_policy={"timeout_seconds": 60 * 60, "on_timeout": "delete", "idle_expiry_seconds": DISABLED},
     )
     print(f"Created Daytona v2 sandbox: {sandbox.id}")
 

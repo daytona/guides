@@ -14,7 +14,7 @@ Give your [Daytona](https://www.daytona.io) v2 sandboxes the full live web stack
    - `api.search.tinyfish.ai` (TinySearch)
    - `api.fetch.tinyfish.ai` (TinyFetch)
    - `agent.tinyfish.ai` (TinyAgent)
-2. `main.py` creates a Daytona v2 sandbox (`daytona-base`) with that secret attached (`secrets=["TINYFISH_API_KEY"]`).
+2. `main.py` creates a Daytona v2 sandbox (`daytona-base`) with that secret attached (`secrets=["TINYFISH_API_KEY"]`). Its `lifecycle_policy` deletes the sandbox after one hour even if the script never reaches its cleanup, and sets no idle timeout, not even a project default. Without a policy, the sandbox would get the project's default lifetime, or 5 minutes, which a run with the 5-minute script timeout can exceed.
 3. `sandbox_task.py` runs inside the sandbox with the official `tinyfish` Python SDK:
    - **TinySearch:** discovers relevant official documentation pages on the live web.
    - **TinyFetch:** extracts clean markdown from the top page.
