@@ -4,7 +4,7 @@
 
 This example runs a Letta Code agent inside a Daytona sandbox. You can interact with the agent via the CLI to run automations, build apps, and launch web apps or services using [Daytona preview URLs](https://www.daytona.com/docs/preview).
 
-> Note: We recommend keeping your Letta API key in a [Daytona Secret](#recommended-inject-the-key-as-a-daytona-secret). Without it, the example passes the key into the sandbox environment, where it is accessible to any code executed within it.
+> Note: Your Letta API key never enters the sandbox. It is stored as a [Daytona Secret](#letta-api-key-as-a-daytona-secret), and the sandbox only gets a placeholder that Daytona replaces with the real key on requests to Letta.
 
 ## Features
 
@@ -22,58 +22,29 @@ This example runs a Letta Code agent inside a Daytona sandbox. You can interact 
 
 To run this example, you need to set the following environment variables:
 
-- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.com/dashboard/keys)
-- `SANDBOX_LETTA_API_KEY`: Required to run Letta Code. With the recommended [Daytona Secret](#recommended-inject-the-key-as-a-daytona-secret), the sandbox gets the key from the Secret instead, and the script uses this value only on your machine, to delete the agent on exit. Get it from [Letta Platform](https://app.letta.com/api-keys)
+- `DAYTONA_API_KEY`: Required for access to Daytona sandboxes. Get it from [Daytona Dashboard](https://app.daytona.com/dashboard/keys). It needs the `write:sandboxes`, `delete:sandboxes` and `read:secrets` permissions, plus `write:secrets` if the example should create the Secret for you
+- `LETTA_API_KEY`: Required. Your Letta API key. Get it from [Letta Platform](https://app.letta.com/api-keys). The script uses it on your machine to delete the Letta agent on exit, so keep it in `.env` even after the Secret exists. It is sent to Daytona only when the `letta-api-key` Daytona Secret does not exist yet, to create it, and it never enters the sandbox. If you created the Secret in the Daytona Dashboard, use a key from the same Letta organization
 - `LETTA_MODEL` (optional): The model handle the agent runs on. Defaults to `openai/gpt-5.4-mini`; any model your Letta organization can use works (`GET https://api.letta.com/v1/models/` lists their handles).
 
-Create a `.env` file in the project directory with these variables.
+Copy `.env.example` to `.env` and fill in these variables.
 
-## Recommended: inject the key as a Daytona Secret
+## Letta API key as a Daytona Secret
 
-By default, the example passes the Letta key into the sandbox as a plain environment variable, so anything running inside the sandbox - including the agent itself - can read the raw key with `env`. [Daytona Secrets](https://www.daytona.com/docs/secrets) keep the raw value out of the sandbox entirely: the environment variable holds only an opaque placeholder (`dtns_...`), and Daytona's outbound proxy substitutes the real value into HTTPS requests at egress - and only for requests to the hosts the Secret allows. An agent that dumps the environment or exfiltrates it never sees a usable key.
+Letta Code reads `LETTA_API_KEY` inside the sandbox, but any code running there, including the agent itself, could read a real key passed as a plain environment variable. Instead, the example stores the key as a [Daytona Secret](https://www.daytona.com/docs/secrets) and attaches it to the sandbox by name:
 
-The Secret-based flow uses `daytona.v2.secrets` and needs a one-time Secret setup:
+1. Before creating the sandbox, `src/secret.ts` looks up the project Secret `letta-api-key`. Only if it does not exist yet, it creates it from `LETTA_API_KEY`, allowed only for `api.letta.com`. An existing Secret is never overwritten.
+2. The sandbox gets the Secret as `LETTA_API_KEY`, which holds an opaque placeholder (`dtns_...`), not the key.
+3. Letta Code sends the placeholder in the `Authorization` header of its HTTPS requests to `api.letta.com`, and Daytona's outbound proxy swaps in the real key. A request to any other host never receives the real key. See [substitution scope](https://www.daytona.com/docs/secrets#substitution-scope).
 
-1. Create the Secret `letta-api-key` once for your project - in the [Daytona Dashboard](https://app.daytona.com/dashboard/secrets) (allowed domain `api.letta.com`) or with a one-off script (save as `create-secret.ts` next to this guide's `.env` and run `npx tsx create-secret.ts`):
+The example attaches an existing `letta-api-key` Secret only if its allowed domains are exactly `api.letta.com`, and stops otherwise, so the key can never reach a host that code in the sandbox controls.
 
-   ```typescript
-   import { Daytona } from '@daytona/sdk'
-   import * as dotenv from 'dotenv'
+The script on your machine still uses the raw key for one request: on exit, it deletes the Letta agent with `DELETE https://api.letta.com/v1/agents/{id}`. That request goes from your machine straight to Letta, so the key still never enters the sandbox.
 
-   dotenv.config()
+To create the Secret yourself instead, for example with a `DAYTONA_API_KEY` that lacks `write:secrets`, open [Daytona Secrets](https://app.daytona.com/dashboard/secrets) in the project where the example creates its sandbox (Secrets are project-scoped) and create `letta-api-key` with your Letta key as its value and `api.letta.com` as its only allowed domain. Keep `LETTA_API_KEY` in `.env`: the script needs it to delete the agent, and does not send it to Daytona while the Secret exists. A `DAYTONA_API_KEY` without `read:secrets` gets a `403` when the example looks up the Secret, before any sandbox is created (attaching the Secret needs that permission too); key permissions cannot change after creation, so create a new key in the [Daytona Dashboard](https://app.daytona.com/dashboard/keys).
 
-   async function main() {
-     const value = process.env.SANDBOX_LETTA_API_KEY
-     if (!value) throw new Error('SANDBOX_LETTA_API_KEY is not set')
+To rotate the key, update the Secret's value in the dashboard and `LETTA_API_KEY` in `.env`. Changing `LETTA_API_KEY` in `.env` does not update an existing Secret. With a key that has `delete:secrets` and `write:secrets`, you can also [delete the Secret](https://www.daytona.com/docs/secrets#delete-a-secret) after the example's sandbox is gone and run the example again with the new `LETTA_API_KEY`; without them, recreate the Secret in the dashboard instead.
 
-     const daytona = new Daytona()
-     // Attached as LETTA_API_KEY by the src/index.ts change below
-     await daytona.v2.secrets.set('letta-api-key', value, {
-       allowedDomains: ['api.letta.com'], // the only host the real key may be sent to
-     })
-   }
-
-   main()
-   ```
-
-   Secrets are project-scoped. Creating a Secret needs a Daytona API key with the `write:secrets` permission; running the example needs `write:sandboxes` and `read:secrets` to attach it. Keys created before Secrets were available lack these permissions and get a `403` - create a new key in the [Daytona Dashboard](https://app.daytona.com/dashboard/keys).
-
-2. In `src/index.ts`, swap the `LETTA_API_KEY` env var for the Secret, attached under the environment variable name Letta Code reads. `DISABLE_AUTOUPDATER` carries no credentials and stays a plain env var, and the script still reads `SANDBOX_LETTA_API_KEY` on your machine to delete the agent on exit:
-
-   ```diff
-    sandbox = await daytona.v2.create(image.id, {
-      env: {
-   -    LETTA_API_KEY: process.env.SANDBOX_LETTA_API_KEY,
-        DISABLE_AUTOUPDATER: '1',
-      },
-   +  secrets: [{ name: 'letta-api-key', env: 'LETTA_API_KEY' }],
-      lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete' },
-    })
-   ```
-
-Inside the sandbox, `env` now shows `LETTA_API_KEY=dtns_...`, yet Letta Code still authenticates: it sends the key as an HTTPS `Authorization` header to `api.letta.com`, where the proxy swaps in the real value. Substitution happens only in HTTPS requests toward allowed hosts - requests to any other host carry the harmless placeholder. See the [Secrets documentation](https://www.daytona.com/docs/secrets#substitution-scope) for the full substitution scope.
-
-To skip the Secret, run the example unchanged: the key is then passed into the sandbox as a plain environment variable.
+In a production app, create the Secret once (dashboard, `daytona secret set`, or an admin script) and let the service only attach it by name, so it never holds `write:secrets` or sends the raw key to Daytona. This example creates it inline to keep the quickstart to one command.
 
 ## Getting Started
 
@@ -95,16 +66,18 @@ To skip the Secret, run the example unchanged: the key is then passed into the s
 
 When this example is run, the agent follows the following workflow:
 
-1. A new Daytona sandbox is created from the official `node:22-bookworm` image, because Letta Code is an npm package and the default Daytona v2 image has no Node.js. The sandbox is deleted automatically after one hour (`lifecyclePolicy`); raise `timeoutSeconds` in `src/index.ts` for longer sessions.
-2. Letta Code `0.34.110` is installed in the sandbox. The sandbox sets `DISABLE_AUTOUPDATER=1`, because Letta Code otherwise updates itself to the latest release every time it starts.
-3. Letta Code is launched in [bidirectional headless mode](https://docs.letta.com/letta-code/headless#bidirectional-mode) in a PTY that runs it from the sandbox user's home directory (`/root`). `--new-agent` creates a new agent on the chosen model (`-m`) with a Daytona-specific system prompt (`--system-custom`), and `--yolo` approves its tool calls. The system prompt asks the agent to create new projects in their own folder without a git repository (Letta Code otherwise asks for one), gives it the preview URL pattern, and asks it to run servers on a port between 3000 and 9999, bound to `0.0.0.0` and accepting any `Host` header (preview requests arrive with an internal one, so for Vite that means `server.allowedHosts: true`, added to the project's existing Vite config). If Letta Code exits, for example because it cannot authenticate, the script prints its output and deletes the sandbox.
-4. User queries are passed to the agent as JSON. Every query goes to the same agent and conversation, so the agent remembers earlier turns. The JSON responses are parsed: each tool call is shown as it starts, and the agent's final response is displayed when the turn ends. An error, such as a model the organization cannot use or missing credits, is shown and also ends the turn.
-5. After each query, every port between 3000 and 9999 that a service listens on is exposed as a private preview URL. The links the agent shares open in your browser after you sign in to Daytona. To share a preview with someone without a Daytona account, expose the port publicly with `sandbox.ports.expose(port, { public: true })` or create a [signed preview URL](https://www.daytona.com/docs/preview#create-signed-preview-urls) with `sandbox.ports.signedPreviewLink(port, { expiresInSeconds: 3600 })` (signed URLs expire after 60 seconds by default).
-6. When the script exits on Ctrl+C, on `SIGTERM`, after Letta Code exits, or after an error, the sandbox is deleted, and the Letta agent is deleted through the Letta API, so repeated runs don't hit the plan's agent limit. If the script is killed in another way, for example with `SIGKILL` or by closing its terminal, the lifecycle policy still deletes the sandbox, but the Letta agent stays in your organization; delete it in the [Agent Development Environment](https://app.letta.com/).
+1. The `letta-api-key` Daytona Secret is created, or an existing one is checked (see [Letta API key as a Daytona Secret](#letta-api-key-as-a-daytona-secret)).
+2. A new Daytona sandbox is created from the official `node:22-bookworm` image, because Letta Code is an npm package and the default Daytona v2 image has no Node.js, with the Secret attached as `LETTA_API_KEY`. The sandbox is deleted automatically after one hour (`lifecyclePolicy`); raise `timeoutSeconds` in `src/index.ts` for longer sessions.
+3. Letta Code `0.34.110` is installed in the sandbox. The sandbox sets `DISABLE_AUTOUPDATER=1`, because Letta Code otherwise updates itself to the latest release every time it starts.
+4. Letta Code is launched in [bidirectional headless mode](https://docs.letta.com/letta-code/headless#bidirectional-mode) in a PTY that runs it from the sandbox user's home directory (`/root`). `--new-agent` creates a new agent on the chosen model (`-m`) with a Daytona-specific system prompt (`--system-custom`), and `--yolo` approves its tool calls. The system prompt asks the agent to create new projects in their own folder without a git repository (Letta Code otherwise asks for one), gives it the preview URL pattern, and asks it to run servers on a port between 3000 and 9999, bound to `0.0.0.0` and accepting any `Host` header (preview requests arrive with an internal one, so for Vite that means `server.allowedHosts: true`, added to the project's existing Vite config). If Letta Code exits, for example because it cannot authenticate, the script prints its output and deletes the sandbox.
+5. User queries are passed to the agent as JSON. Every query goes to the same agent and conversation, so the agent remembers earlier turns. The JSON responses are parsed: each tool call is shown as it starts, and the agent's final response is displayed when the turn ends. An error, such as a model the organization cannot use or missing credits, is shown and also ends the turn.
+6. After each query, every port between 3000 and 9999 that a service listens on is exposed as a private preview URL. The links the agent shares open in your browser after you sign in to Daytona. To share a preview with someone without a Daytona account, expose the port publicly with `sandbox.ports.expose(port, { public: true })` or create a [signed preview URL](https://www.daytona.com/docs/preview#create-signed-preview-urls) with `sandbox.ports.signedPreviewLink(port, { expiresInSeconds: 3600 })` (signed URLs expire after 60 seconds by default).
+7. When the script exits on Ctrl+C, on `SIGTERM`, after Letta Code exits, or after an error, the sandbox is deleted, and the script deletes the Letta agent through the Letta API from your machine, so repeated runs don't hit the plan's agent limit. If the script is killed in another way, for example with `SIGKILL` or by closing its terminal, the lifecycle policy still deletes the sandbox, but the Letta agent stays in your organization; delete it in the [Agent Development Environment](https://app.letta.com/).
 
 ## Example Output
 
 ```
+Created Daytona Secret 'letta-api-key' for api.letta.com
 Creating sandbox...
 Installing Letta Code...
 Starting Letta Code...
