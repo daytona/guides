@@ -46,7 +46,8 @@ def pump(stream: Any, items: queue.Queue, stream_number: int) -> None:
         for event in stream:
             items.put((stream_number, event))
     except Exception as e:
-        # Re-raised by the main thread.
+        # The main thread reopens the stream, or raises the error. A stream it closed itself
+        # also ends here, and is ignored because it has an old stream number.
         items.put((stream_number, e))
     items.put((stream_number, _STREAM_END))
 
@@ -176,7 +177,11 @@ def main() -> int:
                 break
             # The stream ended before the interaction's final event.
         elif isinstance(item, Exception):
-            raise item
+            if printer.status is not None:
+                break
+            if printer.interaction_id is None or reconnects == MAX_RECONNECTS:
+                raise item
+            # Reading the stream failed before the interaction's final event.
         else:
             data = item.model_dump(mode="json", by_alias=True, exclude_none=True)
             if data.get("event_type") == "error":
@@ -189,6 +194,7 @@ def main() -> int:
             break
         reconnects += 1
         print("(the event stream stopped early; reading the interaction's events again)", file=sys.stderr, flush=True)
+        # Stream.close() only closes the HTTP response; the old pump thread's read then ends.
         stream.close()
         stream = client.interactions.get(id=printer.interaction_id, stream=True, api_version="v1beta")
         stream_number += 1
