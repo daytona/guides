@@ -1,0 +1,21 @@
+python/gemini/gemini-managed-agents/run_agent.py
+  s_4c1a5189cbbebf::t_6d0c068170b112 180-184
+  s_4c1a5189cbbebf::t_fbffd80e822de1 197
+  s_4c1a5189cbbebf::t_24998082be7c44 49-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2d5e19797f1b8e35e481b4adfd4e5f28fe630e17",
+  "prompts": {},
+  "sessions": {
+    "s_4c1a5189cbbebf": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d3dca8439ffe95IabgILchYPL8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
