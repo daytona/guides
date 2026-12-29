@@ -8,10 +8,10 @@ The reference uses the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) 
 
 A self-hosted environment hands the agent's tool calls to a worker you run: the environment runtime in the [`gemini-api` CLI](https://github.com/google-gemini/gemini-api-cli), which executes `execute_bash` and the file tools (`view_file`, `write_to_file`, `list_dir`, ...) in `/workspace` and streams the results back. This reference runs that worker in Daytona sandboxes, in one of two modes:
 
-- **One worker sandbox** (`worker.py`): a long-lived sandbox runs `gemini-api environments connect`, leases the environment's interactions, and runs all of them. The sandbox holds the environment key.
-- **A sandbox per interaction** (`gemini-api environments poll` and `provision_sandbox.py`): the poller runs on your host with the environment key. For each interaction, `provision_sandbox.py` creates a fresh sandbox that runs `gemini-api environments serve` with only that interaction's short-lived lease token, and deletes the sandbox when the interaction ends.
+- **A sandbox per interaction** (`gemini-api environments poll` and `provision_sandbox.py`), the recommended mode: the poller runs on your host with the environment key. For each interaction, `provision_sandbox.py` creates a fresh sandbox that runs `gemini-api environments serve` with only that interaction's lease token, and deletes the sandbox when the interaction ends.
+- **One worker sandbox** (`worker.py`), for a single user's development loop: a long-lived sandbox runs `gemini-api environments connect`, leases the environment's interactions, and runs all of them. The sandbox holds the environment key, and files stay in it between interactions.
 
-Your application creates interactions with your Gemini API key (`run_agent.py`). That key never enters a sandbox.
+Your application creates interactions with your Gemini API key (`run_agent.py`). That key never enters a sandbox. [What the sandbox holds](#what-the-sandbox-holds) lists what the agent's commands can reach in each mode.
 
 ## Prerequisites
 
@@ -222,10 +222,31 @@ gemini-api agent run "Create hello.txt and run uname -a in bash." \
 - `GEMINI_AGENT` (optional): the agent `run_agent.py` runs. Defaults to `antigravity-preview-09-2026`.
 - `IMAGE_NAME` (optional): use this Daytona image instead of the Dockerfile-hash name.
 
+## What the sandbox holds
+
+Neither mode passes `GEMINI_API_KEY` or `DAYTONA_API_KEY` to a sandbox. The worker's Gemini credential depends on the mode:
+
+- **A sandbox per interaction:** the environment key stays with the poller on your host. The sandbox gets only the lease token of the interaction it serves, which `provision_sandbox.py` passes to `gemini-api environments serve` as `--lease-token`; `gemini-api` v0.8.0 takes the token only as a command-line argument. A lease lasts 15 seconds, and the worker renews it every 5 seconds over its interaction stream.
+- **One worker sandbox:** `worker.py` puts `GEMINI_ENVIRONMENT_KEY` in the worker process's environment.
+
+The CLI removes credential variables from the environment of the agent's commands, but those commands run as `root` like the worker, so they can read the worker's command line and process environment under `/proc`, and with them the lease token or the environment key. Daytona also keeps the worker's command, lease token included, in the sandbox's process record (`sandbox.process.list()`) and in files under `/tmp/rlp-daemon/` inside the sandbox until the sandbox is deleted.
+
+What each credential could do when we called the Gemini API with it:
+
+| Request | Lease token | Environment key |
+|---|---|---|
+| Attach to its own interaction's tool stream, while the interaction runs | Accepted (this is how the worker connects) | Rejected: the stream requires a lease token |
+| Attach to another interaction's tool stream, also running | Rejected | Rejected |
+| Attach to its own interaction's tool stream, 2 and 4 minutes after the interaction completed | Rejected | — |
+| Lease pending interactions and renew leases (`environments:leaseInteractions`) | Rejected (401) | Accepted: any pending interaction in the environment, whoever created it |
+| Read interactions, environments, or models; create interactions | Rejected (403) | Rejected (403) |
+
+The lease token stayed valid for the whole of each interaction, up to 14 minutes in our runs; we saw no expiry while an interaction was running. With the environment key, code in a one-worker sandbox can take over interactions that have not started yet and receive their tool calls, which is why the per-interaction mode is the recommended one whenever more than one user, or untrusted input, can create interactions.
+
 ## Security notes
 
 - `--root-dir /workspace` confines the file tools. `execute_bash` runs model-generated commands with no such confinement, which is why the worker runs in a sandbox rather than on your host.
-- The environment key only grants access to its own environment's interactions. The CLI strips credentials from the environment of the agent's commands, but in the one-worker mode the key is still inside the sandbox, so a command could find it, for example in the worker process's environment. If that matters, use the per-interaction mode: its sandboxes only ever hold one interaction's lease token. The agent's commands can read that token too, for example from the worker's command line, but it only works for the interaction they are already part of and expires when that interaction ends.
+- The agent's commands can read the worker's credential in both modes; see [What the sandbox holds](#what-the-sandbox-holds).
 - Daytona [Secrets](https://www.daytona.com/docs/secrets) keep API keys out of a sandbox, but this guide does not use them for the environment key or the lease token: the worker leases interactions over HTTPS, runs its interaction stream over WSS, and sends the lease token in request bodies and command-line arguments, and the guide has not been verified with Secret placeholders for that protocol.
 - In production, run the poller and your application as separate processes with separate credentials: the poller needs `GEMINI_ENVIRONMENT_KEY` and `DAYTONA_API_KEY`, the application only `GEMINI_API_KEY`. The single `.env` here is for local-machine simplicity.
 
