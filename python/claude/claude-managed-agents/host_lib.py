@@ -39,6 +39,11 @@ RUNNER_DIR = "/root"
 RUNNER_SCRIPT = f"{RUNNER_DIR}/sandbox_runner.py"
 RUNNER_PIDFILE = f"{RUNNER_DIR}/sandbox_runner.pid"
 RUNNER_EXITCODE_FILE = f"{RUNNER_DIR}/sandbox_runner.exit"
+# Where the SDK worker mounts the session's memory stores.
+MEMORY_DIR = "/mnt/memory"
+# How long a stopped runner gets to upload changed memory files and stop its work item
+# (the SDK bounds the upload at 30 seconds) before it is killed.
+RUNNER_STOP_GRACE_SECONDS = 35
 STOPPED_AT_LABEL = "byoc.stopped_at"
 WORK_ID_LABEL = "byoc.work_id"
 DEFAULT_DOCKERFILE = REPO / "Dockerfile.default"
@@ -375,7 +380,7 @@ def install_runner(sandbox) -> None:
         raise RuntimeError(f"failed to prepare /mnt/session (exit {r.exit_code}); " f"output:\n{r.output or '<empty>'}")
     sandbox.fs.upload_file(REPO / "sandbox_runner.py", RUNNER_SCRIPT)
     r = sandbox.exec(
-        "python3.12 -m pip install --quiet --user 'anthropic>=0.103'",
+        "python3.12 -m pip install --quiet --user 'anthropic>=1.5.0'",
         timeout=180,
     )
     if r.exit_code != 0:
@@ -486,17 +491,26 @@ def stop_existing_runner_process_group(sandbox) -> None:
     script = f"""
     set +e
     pidfile={shlex.quote(RUNNER_PIDFILE)}
+
+    # Exited runners can linger as zombies, which `kill -0` still finds.
+    group_alive() {{
+      ps -eo pgid=,stat= | awk -v g="$1" '$1 == g && $2 !~ /^Z/ {{found = 1}} END {{exit !found}}'
+    }}
+    pid_alive() {{
+      ps -o stat= -p "$1" 2>/dev/null | grep -q '^[^Z]'
+    }}
+
     if test -s "$pidfile"; then
       pid=$(cat "$pidfile" 2>/dev/null)
       if test -n "$pid" && kill -0 "$pid" 2>/dev/null; then
         pgid=$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')
         if test -n "$pgid"; then
           kill -TERM "-$pgid" 2>/dev/null || true
-          for _ in 1 2 3 4 5 6 7 8 9 10; do
-            kill -0 "$pid" 2>/dev/null || break
+          for _ in $(seq {RUNNER_STOP_GRACE_SECONDS * 2}); do
+            group_alive "$pgid" || break
             sleep 0.5
           done
-          if kill -0 "$pid" 2>/dev/null; then
+          if group_alive "$pgid"; then
             kill -KILL "-$pgid" 2>/dev/null || true
           fi
         else
@@ -520,7 +534,14 @@ def stop_existing_runner_process_group(sandbox) -> None:
           kill -TERM "$pid" 2>/dev/null || true
         fi
       done
-      sleep 1
+      for _ in $(seq {RUNNER_STOP_GRACE_SECONDS * 2}); do
+        alive=
+        for pid in $stale; do
+          pid_alive "$pid" && alive=1
+        done
+        test -n "$alive" || break
+        sleep 0.5
+      done
       for pid in $stale; do
         if kill -0 "$pid" 2>/dev/null; then
           pgid=$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')
@@ -535,7 +556,7 @@ def stop_existing_runner_process_group(sandbox) -> None:
     rm -f "$pidfile" {shlex.quote(RUNNER_EXITCODE_FILE)}
     exit 0
     """
-    r = sandbox.exec("bash -lc " + shlex.quote(script), timeout=15)
+    r = sandbox.exec("bash -lc " + shlex.quote(script), timeout=RUNNER_STOP_GRACE_SECONDS + 30)
     if r.exit_code != 0:
         raise RuntimeError(f"failed to stop existing runner (exit {r.exit_code}); " f"output:\n{r.output or '<empty>'}")
 
@@ -569,8 +590,10 @@ def _runner_replace_grace_seconds(value: float | None) -> float:
 
 
 def _clear_stale_runner_files(sandbox) -> None:
+    # A runner killed before its teardown leaves its memory-store folders behind, and the
+    # next runner fails to mount a store whose folder already exists.
     r = sandbox.exec(
-        f"rm -f {shlex.quote(RUNNER_PIDFILE)} {shlex.quote(RUNNER_EXITCODE_FILE)}",
+        f"rm -rf {shlex.quote(RUNNER_PIDFILE)} {shlex.quote(RUNNER_EXITCODE_FILE)} {MEMORY_DIR}",
         timeout=10,
     )
     if r.exit_code != 0:
@@ -624,7 +647,7 @@ def start_runner(
     sandbox,
     work_id: str,
     session_id: str,
-    environment_key: str,
+    work_secret: str,
     environment_id: str,
     *,
     runner_max_idle_seconds: float | None = None,
@@ -646,7 +669,9 @@ def start_runner(
         "ANTHROPIC_ENVIRONMENT_ID": environment_id,
         "ANTHROPIC_WORK_ID": work_id,
         "ANTHROPIC_SESSION_ID": session_id,
-        "ANTHROPIC_ENVIRONMENT_KEY": environment_key,
+        # The work item's secret carries a token for this one session. The environment
+        # key, which reaches every session in the environment, stays on the host.
+        "ANTHROPIC_WORK_SECRET": work_secret,
         "RUNNER_MAX_IDLE_SECONDS": str(max_idle),
         "ENVIRONMENT_ID": environment_id,
         "WORK_ID": work_id,
@@ -715,7 +740,7 @@ def prepare_and_start_runner(
     sandbox,
     work_id: str,
     session_id: str,
-    environment_key: str,
+    work_secret: str,
     environment_id: str,
     *,
     session_status_getter: Callable[[str], str | None] | None = None,
@@ -734,7 +759,7 @@ def prepare_and_start_runner(
         sandbox,
         work_id,
         session_id,
-        environment_key,
+        work_secret,
         environment_id,
         session_status_getter=session_status_getter,
     )

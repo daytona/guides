@@ -153,6 +153,10 @@ sb = Daytona().v2.create(
 # then pass sb.id as session.metadata["daytona.sandbox_id"]
 ```
 
+## Memory stores
+
+Sessions can attach [memory stores](https://platform.claude.com/docs/en/managed-agents/self-hosted-sandboxes-memory). When the runner starts, the SDK worker downloads each attached store into its `mount_path` (`/mnt/memory/<store-name>/`), syncs the agent's changes back while the session runs, and uploads changed files and removes the folders when it exits. `SIGTERM` runs the same teardown: when the orchestrator stops a runner that failed its launch probe, it waits up to 35 seconds for the runner to exit before it kills it. A runner killed before its teardown, for example by the 24-hour lifecycle stop, leaves its folders behind, and the next runner would refuse to mount a store whose folder already exists, so the orchestrator deletes `/mnt/memory` before it starts a runner. Edits that had not synced by then are lost.
+
 ## Sandbox naming and labels
 
 Each session's sandbox is named `byoc-{session_id}`, so you can find it directly in the Daytona dashboard from the session id (Daytona stores the name as the sandbox's `name` label). The name is also the create's idempotency key: a second create for the same session returns the existing sandbox instead of making another one. The orchestrator also writes a small set of `byoc.*` labels onto every sandbox it manages. The janitor uses these to scope its cleanup; you can use the same labels to filter sandboxes or to script your own tooling.
@@ -184,7 +188,7 @@ sb.set_labels(labels)  # replaces the whole label set
 - `Dockerfile.minimal` — smallest viable example for custom images.
 - `build_default_image.py` — builds the default image in Daytona.
 - `create_agent.py` — creates a long-lived agent.
-- `sandbox_runner.py` — runs inside each Daytona sandbox. Wraps the SDK's `EnvironmentWorker.handle_item()`, which owns the session event stream for one residency.
+- `sandbox_runner.py` — runs inside each Daytona sandbox. Wraps the SDK's `EnvironmentWorker.handle_item()`, which owns the session event stream for one residency and authenticates with the work item's secret.
 - `host_lib.py` — host-side helpers for sandbox lifecycle and runner startup.
 - `orchestrator_lib.py` — shared orchestration (work-queue draining, session locking, janitor thread).
 - `host_orchestrator_polling.py` — long-polling entrypoint.
@@ -197,7 +201,7 @@ sb.set_labels(labels)  # replaces the whole label set
 Required:
 
 - `ENVIRONMENT_ID` — the self-hosted environment id from the Console.
-- `ANTHROPIC_ENVIRONMENT_KEY` — the environment-scoped key. Authenticates the orchestrator's work-queue and event-stream calls.
+- `ANTHROPIC_ENVIRONMENT_KEY` — the environment-scoped key. Authenticates the orchestrator's work-queue calls and session lookups. It stays on the host: each sandbox gets only its own session's work secret (see [What the sandbox holds](#what-the-sandbox-holds)).
 - `DAYTONA_API_KEY` — for the image builder and the orchestrator.
 - `ANTHROPIC_API_KEY` — for `create_agent.py` and for the application that creates sessions. Never read by the orchestrator.
 
@@ -219,17 +223,19 @@ Optional tuning (see `.env.example` for defaults):
 - `DEFAULT_IMAGE_NAME`: override the hash-derived default image name.
 - `ORCHESTRATOR_LOCK_FILE`: override the single-instance lock file path (default `/tmp/anthropic-selfhosted-orchestrator-{ENVIRONMENT_ID}.lock`).
 
-### Why the environment key is not a Daytona Secret
+### What the sandbox holds
 
-Other Daytona guides attach provider keys as [Daytona Secrets](https://www.daytona.com/docs/secrets), so the sandbox only sees a placeholder. This reference passes `ANTHROPIC_ENVIRONMENT_KEY` to the runner as a plain environment variable. The runner sends the key only as an `Authorization: Bearer` header to `api.anthropic.com`, which a Secret supports. But once a sandbox has any Secret attached, all of its traffic on ports 80 and 443 goes through Daytona's TLS-intercepting proxy. These sandboxes run whatever tools the agent needs, and clients that do not trust the proxy's certificate through the variables Daytona sets (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, ...) fail on HTTPS: Java tools such as Maven and Gradle (installed in the default image), commands started through `sudo` or `env -i`, certificate-pinned clients, and HTTP/2-only clients such as gRPC (see [certificate trust](https://www.daytona.com/docs/secrets#certificate-trust)). The orchestrator host needs the real key anyway to poll the work queue, so a Secret would only protect the sandbox's copy.
+The environment key stays on the orchestrator host. It reaches the work queue and every session in the environment, so it never enters a sandbox. Each work item the orchestrator claims carries a `secret` for that item's session (see [Forward the work item's secret](https://platform.claude.com/docs/en/managed-agents/self-hosted-sandboxes-per-session#forward-the-work-items-secret)). The orchestrator passes it to the runner as `ANTHROPIC_WORK_SECRET`, and the SDK worker authenticates every call with the session token inside it. A work item that arrives without a secret is stopped and logged as `carries no secret`; the orchestrator does not fall back to the environment key.
 
-The SDK's `bash` tool removes `ANTHROPIC_*` variables from its shell, but agent commands run as `root` like the runner, so they can still read the key from the runner's process environment. With it, code in the sandbox can poll this environment's work queue and read events from and post tool results to any session in this environment. The key gives no access outside this environment. To limit the impact:
+The SDK's `bash` tool removes `ANTHROPIC_*` variables from its shell, but agent commands run as `root` like the runner, so they can read the secret from the runner's process environment. With its token, code in the sandbox can:
 
-- Use a separate environment for each trust boundary, such as each tenant.
-- If the key may have been exposed, revoke it and generate a new one in the Claude Console.
-- Keep `DAYTONA_API_KEY`, `ANTHROPIC_API_KEY`, and `ANTHROPIC_WEBHOOK_SECRET` on the host. The orchestrator never passes them into the sandbox.
+- read this session and its events, and post tool results to it,
+- heartbeat and stop this session's work item,
+- read the memory stores attached to this session, and write to those attached with `read_write` access.
 
-If your workloads work through the proxy, you can change the reference to use a Secret instead. Store the key as a Secret allowed for `api.anthropic.com`, attach it to each session sandbox as `ANTHROPIC_ENVIRONMENT_KEY` (with `secrets` when the sandbox is created, or `replace_secrets` for sandboxes that already exist, including prepared ones), and remove the key from the environment the orchestrator passes when it starts the runner. The runner then sends the placeholder, and the proxy replaces it only on requests to `api.anthropic.com` (see [substitution scope](https://www.daytona.com/docs/secrets#substitution-scope)). Attaching a Secret without these code changes does not change how the reference authenticates.
+Anthropic rejects the token for polling or listing the work queue, for reading from or posting to any other session, for sending user messages, for memory stores not attached to the session, and for other endpoints such as agents, environments, models, and messages. The token expires an hour after the work item is claimed, and it stays valid until then, even after the runner exits and the work item stops. The SDK worker does not renew it, so a runner that keeps serving one session for more than an hour loses access when the token expires.
+
+Keep `ANTHROPIC_ENVIRONMENT_KEY`, `DAYTONA_API_KEY`, `ANTHROPIC_API_KEY`, and `ANTHROPIC_WEBHOOK_SECRET` on the host. The orchestrator never passes them into the sandbox.
 
 ## Production notes
 

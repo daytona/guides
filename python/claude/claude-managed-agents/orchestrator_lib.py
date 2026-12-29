@@ -210,6 +210,13 @@ def ensure_session_runner(work) -> dict:
             stop_work_item(work)
             raise
 
+        if not work.secret:
+            # Without the secret the runner would need the environment key, which never
+            # enters a sandbox.
+            print(f"[ensure] {session_id} work={work.id} carries no secret; stopping", flush=True)
+            stop_work_item(work)
+            return {"session_id": session_id, "skipped": "no_work_secret"}
+
         try:
             sb = host_lib.get_or_create_sandbox(DAYT, session_id, ENVIRONMENT_ID, metadata=metadata)
             t0 = time.monotonic()
@@ -219,7 +226,7 @@ def ensure_session_runner(work) -> dict:
                 sb,
                 work.id,
                 session_id,
-                ANTHROPIC_ENVIRONMENT_KEY,
+                work.secret,
                 ENVIRONMENT_ID,
                 session_status_getter=session_status_for_launch,
             )

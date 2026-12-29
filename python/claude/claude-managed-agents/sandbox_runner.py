@@ -5,8 +5,10 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
+import signal
 
 from anthropic import AsyncAnthropic
 
@@ -20,13 +22,21 @@ def runner_max_idle_seconds() -> float:
 async def main() -> None:
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
 
-    environment_key = os.environ["ANTHROPIC_ENVIRONMENT_KEY"]
-    async with AsyncAnthropic(auth_token=environment_key) as client:
-        await client.beta.environments.work.worker(
-            environment_key=environment_key,
+    # The client needs no credential of its own: handle_item() authenticates every call
+    # with the session token in the work item's secret (ANTHROPIC_WORK_SECRET).
+    async with AsyncAnthropic() as client:
+        worker = client.beta.environments.work.worker(
             workdir=WORKDIR,
             max_idle=runner_max_idle_seconds(),
-        ).handle_item()
+        )
+        task = asyncio.create_task(worker.handle_item())
+        # Cancelling on SIGTERM lets the worker upload changed memory files and stop the
+        # work item before it exits.
+        loop = asyncio.get_running_loop()
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            loop.add_signal_handler(signum, task.cancel)
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
 
 
 if __name__ == "__main__":
