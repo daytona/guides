@@ -13,7 +13,7 @@ DSPy's [RLM (Recursive Language Model)](https://dspy.ai/) module gives an LLM a 
 - **Sub-LLM calls:** `llm_query()` and `llm_query_batched()` are bridged into the sandbox, letting generated code invoke nested LLM reasoning
 - **Custom tools:** Host-side Python functions (database queries, APIs, etc.) can be passed into the sandbox through a broker server
 - **Typed SUBMIT:** Output fields can have explicit types so the LLM knows the expected schema
-- **Context manager:** `DaytonaInterpreter` supports `with` for automatic cleanup, and the sandbox is deleted after one hour even if cleanup never runs
+- **Context manager:** `DaytonaInterpreter` supports `with` for automatic cleanup, and the sandbox is deleted after one hour even if cleanup never runs. It has no idle timeout, not even a project default, so a slow model call cannot delete it sooner
 
 ## Requirements
 
@@ -222,12 +222,14 @@ The broker is a small Flask server inside the sandbox that bridges function call
 
 ### Sandbox options
 
-`sandbox_params` takes the keyword arguments of `Daytona().v2.create()`, plus an optional `image`. By default, the sandbox is deleted one hour after it is created, even if `shutdown()` never runs; pass a [`lifecycle_policy`](https://www.daytona.com/docs/lifecycle) for longer runs:
+`sandbox_params` takes the keyword arguments of `Daytona().v2.create()`, plus an optional `image`. By default, the sandbox is deleted one hour after it is created, even if `shutdown()` never runs, and has no idle timeout, not even a project default. A [`lifecycle_policy`](https://www.daytona.com/docs/lifecycle) you pass replaces that default, so keep `idle_expiry_seconds` set to `DISABLED` when you raise the lifetime for longer runs:
 
 ```python
+from daytona.v2 import DISABLED
+
 interpreter = DaytonaInterpreter(
     sandbox_params={
-        "lifecycle_policy": {"timeout_seconds": 3 * 60 * 60, "on_timeout": "delete"},
+        "lifecycle_policy": {"timeout_seconds": 3 * 60 * 60, "on_timeout": "delete", "idle_expiry_seconds": DISABLED},
         "labels": {"project": "dspy-rlms"},
     }
 )

@@ -4,7 +4,7 @@
  */
 
 import { Daytona } from '@daytona/sdk'
-import { ImageBuilder } from '@daytona/sdk/v2'
+import { DISABLED, ImageBuilder } from '@daytona/sdk/v2'
 import type { InterpreterResult, Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
 import OpenAI from 'openai'
@@ -54,7 +54,8 @@ async function run() {
     // Create a sandbox from the Python image
     sb = await dt.v2.createFromBuild(SANDBOX_IMAGE, {
       // Delete the sandbox after one hour, even if the cleanup below never runs
-      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
+      // No idle timeout, not even a project default: a quiet stretch must not delete the sandbox early
+      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete', idleExpirySeconds: DISABLED },
     })
 
     // Upload the CSV file to the home directory of the sandbox user (root: /root)

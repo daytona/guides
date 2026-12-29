@@ -59,7 +59,7 @@ Open the printed viewer URL to watch the browser while the script runs.
 
 ## How It Works
 
-1. **Sandbox:** `Daytona().v2.create()` starts a sandbox from the default image, which has Python and `curl`. A lifecycle policy deletes it after an hour, even if the script is killed. The script writes `index.html` to `app` in the sandbox user's home directory (`/root/app`) and starts `python3 -m http.server 3000` as a background process with `sandbox.process.start()`.
+1. **Sandbox:** `Daytona().v2.create()` starts a sandbox from the default image, which has Python and `curl`. A lifecycle policy deletes it after an hour, even if the script is killed, and sets no idle timeout, not even a project default, so a quiet stretch of the test cannot delete it sooner. The script writes `index.html` to `app` in the sandbox user's home directory (`/root/app`) and starts `python3 -m http.server 3000` as a background process with `sandbox.process.start()`.
 2. **Preview URL:** `sandbox.ports.signed_preview_link(3000, expires_in_seconds=3600)` returns a URL that anyone can open for an hour, with the token embedded. Preview URLs are private by default: the standard URL from `sandbox.ports.preview_link(3000)` needs its token in the `X-Daytona-Preview-Token` header or a Daytona sign-in, which a remote browser doesn't have.
 3. **Playwright:** a Notte session opens the URL through `session.page`, reads the two starting to-dos and takes a screenshot to `screenshots/app.png`.
 4. **Notte CLI:** `notte sessions start`, `notte page goto`, `notte page fill`, `notte page click` and `notte page scrape` add a to-do and confirm the page now shows 3 to-dos.

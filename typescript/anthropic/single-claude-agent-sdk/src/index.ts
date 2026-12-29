@@ -4,6 +4,7 @@
  */
 
 import { Daytona } from '@daytona/sdk'
+import { DISABLED } from '@daytona/sdk/v2'
 import type { ProcessHandle, Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
 import * as readline from 'readline'
@@ -116,7 +117,8 @@ async function main() {
       // Claude Code is memory intensive, so we reserve 4 GiB of memory and 1 core (2 vCPUs)
       resources: { cpu: 1, memoryMib: 4096 },
       // Delete the sandbox after one hour, even if the cleanup handler never runs
-      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
+      // No idle timeout, not even a project default: a quiet stretch must not delete the sandbox early
+      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete', idleExpirySeconds: DISABLED },
     })
     sandbox = await creating
 

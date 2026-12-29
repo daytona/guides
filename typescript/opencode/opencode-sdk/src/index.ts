@@ -4,6 +4,7 @@
  */
 
 import { Daytona } from '@daytona/sdk'
+import { DISABLED } from '@daytona/sdk/v2'
 import type { Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
 import * as readline from 'readline'
@@ -54,7 +55,8 @@ async function main(): Promise<void> {
     const image = await daytona.v2.images.pull('node:22-bookworm')
     creating = daytona.v2.create(image.id, {
       // Delete the sandbox after one hour, even if the cleanup handler never runs
-      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
+      // No idle timeout, not even a project default: a quiet stretch must not delete the sandbox early
+      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete', idleExpirySeconds: DISABLED },
     })
     sandbox = await creating
 

@@ -16,7 +16,7 @@ import sys
 from dotenv import load_dotenv
 
 from daytona import Daytona
-from daytona.v2 import DaytonaError, ForbiddenError
+from daytona.v2 import DISABLED, DaytonaError, ForbiddenError
 
 SECRET_NAME = "fireworks-api-key"
 FIREWORKS_HOSTS = ["api.fireworks.ai"]
@@ -72,7 +72,12 @@ def main() -> None:
         # never to the real key.
         sandbox = daytona.v2.create(
             secrets=[{"name": SECRET_NAME, "env": "FIREWORKS_API_KEY"}],
-            lifecycle_policy={"timeout_seconds": SANDBOX_TIMEOUT_SECONDS, "on_timeout": "delete"},
+            # No idle timeout, not even a project default: a quiet stretch must not delete the sandbox early
+            lifecycle_policy={
+                "timeout_seconds": SANDBOX_TIMEOUT_SECONDS,
+                "on_timeout": "delete",
+                "idle_expiry_seconds": DISABLED,
+            },
         )
         print(f"✓ Sandbox {sandbox.id} created")
 

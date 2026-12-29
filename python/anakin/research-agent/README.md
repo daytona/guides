@@ -67,7 +67,7 @@ The first run also builds the sandbox image, which takes about a minute; later r
 3. **Scrape:** the model calls `scrape_pages`, which uses Anakin's batch scraper on your machine. Each page's full Markdown is uploaded to the sandbox, and the model gets back the file path and a preview.
 4. **Analyze:** the model calls `run_python` to search the files, extract figures and build charts. Each call runs in a new Python process (`sandbox.run_code(code, isolated=True)`), so the model keeps results in files. The output goes back to the model, including any errors, so it can correct its code.
 5. **Report:** when the model replies without a tool call, the script saves its report and downloads everything in the sandbox's `output` folder.
-6. **Cleanup:** the sandbox is deleted, even if the run fails. Its lifecycle policy also deletes it one hour after it was created, so it doesn't outlive a killed script. Raise `SANDBOX_TIMEOUT_SECONDS` in `research_agent.py` for longer runs.
+6. **Cleanup:** the sandbox is deleted, even if the run fails. Its lifecycle policy also deletes it one hour after it was created, so it doesn't outlive a killed script, and sets no idle timeout, not even a project default, so a slow model call cannot delete it sooner. Raise `SANDBOX_TIMEOUT_SECONDS` in `research_agent.py` for longer runs.
 
 ## Security Notes
 

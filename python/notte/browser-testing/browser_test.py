@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 
 from daytona import Daytona
-from daytona.v2 import Sandbox
+from daytona.v2 import DISABLED, Sandbox
 from dotenv import load_dotenv
 from notte_sdk import NotteClient
 
@@ -131,7 +131,8 @@ def main() -> None:
     # The default image has Python and curl. The lifecycle policy deletes the
     # sandbox after an hour, even if this script is killed.
     sandbox = daytona.v2.create(
-        lifecycle_policy={"timeout_seconds": 60 * 60, "on_timeout": "delete"},
+        # No idle timeout, not even a project default: a quiet stretch must not delete the sandbox early
+        lifecycle_policy={"timeout_seconds": 60 * 60, "on_timeout": "delete", "idle_expiry_seconds": DISABLED},
     )
     print(f"Created sandbox {sandbox.id}")
 

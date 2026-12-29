@@ -4,7 +4,7 @@
  */
 
 import { Daytona } from '@daytona/sdk'
-import { Sandbox } from '@daytona/sdk/v2'
+import { DISABLED, Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
 import * as readline from 'readline'
 import { ensureSecret, SECRET_NAME } from './secret.js'
@@ -86,7 +86,8 @@ async function main() {
       secrets: [{ name: SECRET_NAME, env: 'OPENAI_API_KEY' }],
       // Delete the sandbox one hour after creation, even if this script never
       // cleans up. Raise timeoutSeconds for longer sessions.
-      lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete' },
+      // No idle timeout, not even a project default: a quiet stretch must not delete the sandbox early
+      lifecyclePolicy: { timeoutSeconds: 3600, onTimeout: 'delete', idleExpirySeconds: DISABLED },
     })
     sandbox = await creating
 

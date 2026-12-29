@@ -4,6 +4,7 @@
  */
 import type { FlueContext } from '@flue/sdk/client'
 import { Daytona } from '@daytona/sdk'
+import { DISABLED } from '@daytona/sdk/v2'
 import { daytona } from '../connectors/daytona'
 import { ensureSecret, SECRET_NAME } from '../secret'
 import * as v from 'valibot'
@@ -71,7 +72,8 @@ export default async function ({ init, payload, env }: FlueContext) {
     // GH_TOKEN holds a placeholder; Daytona's proxy swaps in the real token on HTTPS requests to api.github.com and github.com
     secrets: [{ name: SECRET_NAME, env: 'GH_TOKEN' }],
     // Delete the sandbox after one hour, even if the teardown below never runs
-    lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
+    // No idle timeout, not even a project default: a quiet stretch must not delete the sandbox early
+    lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete', idleExpirySeconds: DISABLED },
   })
   console.log(`[bug-fix] sandbox ready (id: ${sandbox.id})`)
 

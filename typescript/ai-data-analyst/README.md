@@ -50,7 +50,7 @@ The OpenAI calls run on your machine, so the OpenAI key stays there: the sandbox
 
 ## How It Works
 
-1. A new Daytona sandbox is created from a Python 3.12 image with `ipykernel`, `pandas`, `numpy`, and `matplotlib`, defined in code with `ImageBuilder`. The first run builds the image (under a minute); later runs reuse it. A `lifecyclePolicy` deletes the sandbox after one hour even if the script never reaches its cleanup
+1. A new Daytona sandbox is created from a Python 3.12 image with `ipykernel`, `pandas`, `numpy`, and `matplotlib`, defined in code with `ImageBuilder`. The first run builds the image (under a minute); later runs reuse it. A `lifecyclePolicy` deletes the sandbox after one hour even if the script never reaches its cleanup, and sets no idle timeout, not even a project default, so a slow model call between code runs cannot delete it sooner
 2. The data file is uploaded to the home directory of the sandbox user (`/root`)
 3. An LLM call generates Python code based on the data format and prompt
 4. The Python code is executed in the sandbox with `sandbox.runCode()`

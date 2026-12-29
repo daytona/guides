@@ -4,6 +4,7 @@
  */
 
 import { Daytona } from '@daytona/sdk'
+import { DISABLED } from '@daytona/sdk/v2'
 import type { Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
 import * as readline from 'readline'
@@ -94,7 +95,8 @@ async function main() {
       // OPENAI_API_KEY holds a placeholder; Daytona's proxy swaps in the real key on HTTPS requests to api.openai.com
       secrets: [{ name: SECRET_NAME, env: 'OPENAI_API_KEY' }],
       // Delete the sandbox after one hour, even if the cleanup handler never runs
-      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
+      // No idle timeout, not even a project default: a quiet stretch must not delete the sandbox early
+      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete', idleExpirySeconds: DISABLED },
     })
     sandbox = await creating
 

@@ -48,7 +48,7 @@ OpenCode uses its default provider, which offers free models without a provider 
 
 When this example is run, the agent follows the following workflow:
 
-1. A new Daytona sandbox is created from the official `node:22-bookworm` image, because OpenCode needs Node.js and the default Daytona image has none (pulling the same image again returns the one already registered). The sandbox is deleted automatically after one hour (`lifecyclePolicy`); raise `timeoutSeconds` in `src/index.ts` for longer sessions.
+1. A new Daytona sandbox is created from the official `node:22-bookworm` image, because OpenCode needs Node.js and the default Daytona image has none (pulling the same image again returns the one already registered). Its lifecycle policy (`lifecyclePolicy`) deletes it one hour after creation, even if the script never cleans up, and sets no idle timeout, not even a project default, so a long task or a pause in the web UI cannot delete it sooner; raise `timeoutSeconds` in `src/index.ts` for longer sessions.
 2. OpenCode is installed inside the sandbox.
 3. A [custom agent](https://opencode.ai/docs/agents/) is configured with Daytona-specific instructions: the sandbox user's home directory (`/root`), the preview URL format, and how to start services so their previews work (bind to `0.0.0.0`, allow any host in Vite, run in the background, test on `localhost`).
 4. The [OpenCode web server](https://opencode.ai/docs/cli/#web) starts inside the sandbox as a background process, listening on all interfaces on port 3000, and the script prints its preview URL.
@@ -91,7 +91,8 @@ OpenCode works with [over 75 LLM providers](https://opencode.ai/docs/providers/)
     sandbox = await daytona.v2.create(image.id, {
    +  secrets: [{ name: 'anthropic-api-key', env: 'ANTHROPIC_API_KEY' }],
       // Delete the sandbox after one hour, even if the cleanup handler never runs
-      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
+      // No idle timeout, not even a project default: a quiet stretch must not delete the sandbox early
+      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete', idleExpirySeconds: DISABLED },
    ```
 
 3. After startup, select an Anthropic model from the model menu below the prompt input, without entering an API key.

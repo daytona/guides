@@ -77,7 +77,7 @@ The two-agent system follows this workflow:
 
 1. **Initialization:**
    - The `anthropic-api-key` Daytona Secret is created, or an existing one is checked (see [Anthropic API key as a Daytona Secret](#anthropic-api-key-as-a-daytona-secret))
-   - A new Daytona sandbox is created for the Developer Agent from the default image, which has Python 3.12 and pip, with the Secret attached as `ANTHROPIC_API_KEY`. It reserves 4 GiB of memory and 1 core (2 vCPUs), because Claude Code is memory intensive, and it is deleted automatically after one hour (`lifecyclePolicy`); raise `timeoutSeconds` in `src/index.ts` for longer sessions
+   - A new Daytona sandbox is created for the Developer Agent from the default image, which has Python 3.12 and pip, with the Secret attached as `ANTHROPIC_API_KEY`. It reserves 4 GiB of memory and 1 core (2 vCPUs), because Claude Code is memory intensive, and its lifecycle policy (`lifecyclePolicy`) deletes it one hour after creation, even if the script never cleans up, with no idle timeout, not even a project default, so a long request or a pause between requests cannot delete it sooner; raise `timeoutSeconds` in `src/index.ts` for longer sessions
    - The Claude Agent SDK (which bundles the Claude Code CLI) is installed with `pip`, and the Developer Agent (`src/coding_agent.py`) is uploaded and started as a background process in the sandbox user's home directory (`/root`). It keeps one Claude Agent SDK client, and with it the conversation, for the whole session
    - The Project Manager Agent is initialized locally with `ANTHROPIC_API_KEY` from `.env`
 

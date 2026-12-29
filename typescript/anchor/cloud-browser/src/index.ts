@@ -4,6 +4,7 @@
  */
 
 import { Daytona } from '@daytona/sdk'
+import { DISABLED } from '@daytona/sdk/v2'
 import type { Sandbox } from '@daytona/sdk/v2'
 import * as dotenv from 'dotenv'
 import * as path from 'path'
@@ -76,7 +77,8 @@ async function main() {
       // ANCHORBROWSER_API_KEY holds a placeholder; Daytona's proxy swaps in the real key on requests to the Anchor hosts
       secrets: [{ name: SECRET_NAME, env: 'ANCHORBROWSER_API_KEY' }],
       // Delete the sandbox after one hour, even if the cleanup handler never runs
-      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
+      // No idle timeout, not even a project default: a quiet stretch must not delete the sandbox early
+      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete', idleExpirySeconds: DISABLED },
     })
     process.once('SIGINT', onSignal)
     process.once('SIGTERM', onSignal)

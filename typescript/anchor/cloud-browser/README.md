@@ -69,7 +69,7 @@ A run that creates the Secret prints `Created Daytona Secret 'anchor-api-key' fo
 ## How It Works
 
 1. The `anchor-api-key` Daytona Secret is created, or an existing one is checked (see [Anchor API key as a Daytona Secret](#anchor-api-key-as-a-daytona-secret)).
-2. A Daytona sandbox is created from the official `node:22-bookworm` image with the Secret attached as `ANCHORBROWSER_API_KEY`. A lifecycle policy deletes the sandbox one hour after it was created, even if the script never gets to clean up.
+2. A Daytona sandbox is created from the official `node:22-bookworm` image with the Secret attached as `ANCHORBROWSER_API_KEY`. A lifecycle policy deletes the sandbox one hour after it was created, even if the script never gets to clean up, and sets no idle timeout, not even a project default, so a quiet stretch of the run cannot delete it sooner.
 3. `anchorbrowser` is installed in `anchor` in the sandbox user's home directory (`/root/anchor`, the app directory, not globally). `npm install -g` is not importable from the project.
 4. `browse.ts` creates one Anchor session, runs `agentTask`, and deletes the session.
 5. The sandbox is deleted, also when you stop the script with Ctrl+C.

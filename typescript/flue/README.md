@@ -299,7 +299,7 @@ The orchestrator wraps the entire two-agent flow in a `try { ... } finally { ...
 2. Destroys the **setup** agent next, which fires `cleanup: true`'s registered `sandbox.delete()` callback and tears the Daytona sandbox down.
 3. As a fallback, if `init()` threw before the setup agent was created (so `cleanup: true` never armed), the orchestrator calls `sandbox.delete()` directly so we never leak a sandbox.
 
-This is necessary because Flue **does not auto-destroy sessions on handler return** — sessions persist for resumability via the same `<id>`, and the registered cleanup callback only runs when `agent.destroy()` is explicitly called. Without the `try/finally`, the Daytona sandbox would stay up until its lifecycle policy deletes it, one hour after it was created.
+This is necessary because Flue **does not auto-destroy sessions on handler return** — sessions persist for resumability via the same `<id>`, and the registered cleanup callback only runs when `agent.destroy()` is explicitly called. Without the `try/finally`, the Daytona sandbox would stay up until its lifecycle policy deletes it, one hour after it was created. The policy sets no idle timeout, not even a project default, so a slow model call during the run cannot delete the sandbox sooner.
 
 Cleanup is best-effort: if `destroy()` or `sandbox.delete()` throws inside the `finally` block, the error is logged and the sandbox stays up until the lifecycle policy deletes it, one hour after it was created (raise `timeoutSeconds` in `bug-fix.ts` for longer runs). Check your [Daytona Dashboard](https://app.daytona.com/dashboard) after a failed run and delete any leftover sandbox if you don't want to wait.
 

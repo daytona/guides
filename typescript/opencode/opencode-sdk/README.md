@@ -47,7 +47,7 @@ OpenCode uses its default provider, which offers free models without a provider 
 
 When this example is run, the agent follows the following workflow:
 
-1. A new Daytona sandbox is created from the official `node:22-bookworm` image, because OpenCode needs Node.js and the default Daytona image has none (pulling the same image again returns the one already registered). The sandbox is deleted automatically after one hour (`lifecyclePolicy`); raise `timeoutSeconds` in `src/index.ts` for longer sessions.
+1. A new Daytona sandbox is created from the official `node:22-bookworm` image, because OpenCode needs Node.js and the default Daytona image has none (pulling the same image again returns the one already registered). Its lifecycle policy (`lifecyclePolicy`) deletes it one hour after creation, even if the script never cleans up, and sets no idle timeout, not even a project default, so a long turn or a pause between prompts cannot delete it sooner; raise `timeoutSeconds` in `src/index.ts` for longer sessions.
 2. OpenCode is installed in the sandbox, and the OpenCode server is started as a background process in the sandbox user's home directory (`/root`), with a [custom agent](https://opencode.ai/docs/agents/) configured through the `OPENCODE_CONFIG_CONTENT` environment variable.
 3. The host attaches via the OpenCode SDK through the server's private preview URL, sending the preview token in the `X-Daytona-Preview-Token` header, and enters an interactive loop.
 4. User queries are passed to the agent, tool events are streamed, and the result is displayed.
@@ -88,7 +88,8 @@ To use a paid provider such as Anthropic instead of the free models, keep the ke
     creating = daytona.v2.create(image.id, {
    +  secrets: [{ name: 'anthropic-api-key', env: 'ANTHROPIC_API_KEY' }],
       // Delete the sandbox after one hour, even if the cleanup handler never runs
-      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete' },
+      // No idle timeout, not even a project default: a quiet stretch must not delete the sandbox early
+      lifecyclePolicy: { timeoutSeconds: 60 * 60, onTimeout: 'delete', idleExpirySeconds: DISABLED },
     })
     sandbox = await creating
    ```

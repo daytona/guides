@@ -12,7 +12,7 @@ from typing import Any
 from rlm.budget import SandboxBudget
 
 from daytona import Daytona, DaytonaConfig
-from daytona.v2 import ImageBuilder, Sandbox
+from daytona.v2 import DISABLED, ImageBuilder, Sandbox
 from daytona.v2.errors import (
     DaytonaError,
     LimitExceededError,
@@ -100,7 +100,12 @@ class SandboxManager:
                     SANDBOX_IMAGE,
                     idempotency_key=idempotency_key,
                     # Delete the sandbox after the run's time budget, even if cleanup never runs
-                    lifecycle_policy={"timeout_seconds": self.lifetime_seconds, "on_timeout": "delete"},
+                    # No idle timeout, not even a project default: a quiet stretch must not delete the sandbox early
+                    lifecycle_policy={
+                        "timeout_seconds": self.lifetime_seconds,
+                        "on_timeout": "delete",
+                        "idle_expiry_seconds": DISABLED,
+                    },
                 )
             except Exception as e:
                 if attempt == CREATE_ATTEMPTS or not _is_retryable_create_error(e):

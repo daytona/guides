@@ -15,7 +15,7 @@ from langgraph.graph import END, START, StateGraph  # pylint: disable=import-err
 from pydantic import BaseModel, Field  # pylint: disable=import-error
 
 from daytona import Daytona
-from daytona.v2 import ImageBuilder, Sandbox
+from daytona.v2 import DISABLED, ImageBuilder, Sandbox
 
 load_dotenv()
 
@@ -129,7 +129,8 @@ def build_graph(model: BaseChatModel):
         sandbox = Daytona().v2.create_from_build(
             SANDBOX_IMAGE,
             # Delete the sandbox after 30 minutes, even if the cleanup node never runs
-            lifecycle_policy={"timeout_seconds": 30 * 60, "on_timeout": "delete"},
+            # No idle timeout, not even a project default: a quiet stretch must not delete the sandbox early
+            lifecycle_policy={"timeout_seconds": 30 * 60, "on_timeout": "delete", "idle_expiry_seconds": DISABLED},
         )
         print(f"[provision] sandbox ready (id={sandbox.id})")
         return {"sandbox": sandbox}

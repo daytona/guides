@@ -77,7 +77,7 @@ The script has several configurable parameters in `config.yaml`:
 ### Sandbox Settings
 
 - `max_sandboxes`: Maximum total sandboxes that can be created over the entire run (default: 50)
-- `global_timeout`: Total timeout in seconds for the entire run (default: 1800 = 30 minutes). Every sandbox is also deleted automatically `global_timeout` + 15 minutes after it was created, 24 hours at most (`lifecycle_policy`), even if the script is killed before its cleanup
+- `global_timeout`: Total timeout in seconds for the entire run (default: 1800 = 30 minutes). Every sandbox is also deleted automatically `global_timeout` + 15 minutes after it was created, 24 hours at most (`lifecycle_policy`), even if the script is killed before its cleanup. The policy sets no idle timeout, not even a project default, so a slow model call between code runs cannot delete a sandbox sooner
 
 ### Model Settings
 
