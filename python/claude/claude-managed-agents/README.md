@@ -155,7 +155,7 @@ sb = Daytona().v2.create(
 
 ## Memory stores
 
-Sessions can attach [memory stores](https://platform.claude.com/docs/en/managed-agents/self-hosted-sandboxes-memory). When the runner starts, the SDK worker downloads each attached store into its `mount_path` (`/mnt/memory/<store-name>/`), syncs the agent's changes back while the session runs, and uploads changed files and removes the folders when it exits. `SIGTERM` runs the same teardown: when the orchestrator stops a runner that failed its launch probe, it waits up to 35 seconds for the runner to exit before it kills it. A runner killed before its teardown, for example by the 24-hour lifecycle stop, leaves its folders behind, and the next runner would refuse to mount a store whose folder already exists, so the orchestrator deletes `/mnt/memory` before it starts a runner. Edits that had not synced by then are lost.
+Sessions can attach [memory stores](https://platform.claude.com/docs/en/managed-agents/self-hosted-sandboxes-memory). When the runner starts, the SDK worker downloads each attached store into its `mount_path` (`/mnt/memory/<store-name>/`), syncs the agent's changes back while the session runs, and uploads changed files and removes the folders when it exits. `SIGTERM` runs the same teardown: when the orchestrator stops a runner that failed its launch probe, it waits up to 95 seconds for the runner to exit before it kills it. A runner killed before its teardown, for example by the 24-hour lifecycle stop, leaves its folders behind, and the next runner would refuse to mount a store whose folder already exists, so the orchestrator deletes `/mnt/memory` before it starts a runner. Edits that had not synced by then are lost.
 
 ## Sandbox naming and labels
 

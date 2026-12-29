@@ -41,9 +41,9 @@ RUNNER_PIDFILE = f"{RUNNER_DIR}/sandbox_runner.pid"
 RUNNER_EXITCODE_FILE = f"{RUNNER_DIR}/sandbox_runner.exit"
 # Where the SDK worker mounts the session's memory stores.
 MEMORY_DIR = "/mnt/memory"
-# How long a stopped runner gets to upload changed memory files and stop its work item
-# (the SDK bounds the upload at 30 seconds) before it is killed.
-RUNNER_STOP_GRACE_SECONDS = 35
+# How long a stopped runner gets before it is killed: the SDK worker spends up to 30
+# seconds uploading changed memory files, then up to 60 seconds stopping its work item.
+RUNNER_STOP_GRACE_SECONDS = 95
 STOPPED_AT_LABEL = "byoc.stopped_at"
 WORK_ID_LABEL = "byoc.work_id"
 DEFAULT_DOCKERFILE = REPO / "Dockerfile.default"
@@ -496,8 +496,26 @@ def stop_existing_runner_process_group(sandbox) -> None:
     group_alive() {{
       ps -eo pgid=,stat= | awk -v g="$1" '$1 == g && $2 !~ /^Z/ {{found = 1}} END {{exit !found}}'
     }}
-    pid_alive() {{
-      ps -o stat= -p "$1" 2>/dev/null | grep -q '^[^Z]'
+
+    # TERM each process group, give it the grace period to exit, then KILL what is left.
+    stop_groups() {{
+      for g in "$@"; do
+        kill -TERM "-$g" 2>/dev/null || true
+      done
+      waited=0
+      while test "$waited" -lt {RUNNER_STOP_GRACE_SECONDS * 2}; do
+        alive=
+        for g in "$@"; do
+          group_alive "$g" && alive=1
+        done
+        test -n "$alive" || return 0
+        sleep 0.5
+        waited=$((waited + 1))
+      done
+      for g in "$@"; do
+        group_alive "$g" && kill -KILL "-$g" 2>/dev/null
+      done
+      return 0
     }}
 
     if test -s "$pidfile"; then
@@ -505,14 +523,7 @@ def stop_existing_runner_process_group(sandbox) -> None:
       if test -n "$pid" && kill -0 "$pid" 2>/dev/null; then
         pgid=$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')
         if test -n "$pgid"; then
-          kill -TERM "-$pgid" 2>/dev/null || true
-          for _ in $(seq {RUNNER_STOP_GRACE_SECONDS * 2}); do
-            group_alive "$pgid" || break
-            sleep 0.5
-          done
-          if group_alive "$pgid"; then
-            kill -KILL "-$pgid" 2>/dev/null || true
-          fi
+          stop_groups "$pgid"
         else
           kill -TERM "$pid" 2>/dev/null || true
           sleep 1
@@ -526,32 +537,12 @@ def stop_existing_runner_process_group(sandbox) -> None:
     stale=$(ps -eo pid=,comm=,args= | awk '$2 == "python3.12" && $0 ~ "{RUNNER_SCRIPT}" {{print $1}}')
     if test -n "$stale"; then
       echo "pidfile missing; stopping stale sandbox_runner.py"
+      groups=
       for pid in $stale; do
         pgid=$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')
-        if test -n "$pgid"; then
-          kill -TERM "-$pgid" 2>/dev/null || true
-        else
-          kill -TERM "$pid" 2>/dev/null || true
-        fi
+        test -n "$pgid" && groups="$groups $pgid"
       done
-      for _ in $(seq {RUNNER_STOP_GRACE_SECONDS * 2}); do
-        alive=
-        for pid in $stale; do
-          pid_alive "$pid" && alive=1
-        done
-        test -n "$alive" || break
-        sleep 0.5
-      done
-      for pid in $stale; do
-        if kill -0 "$pid" 2>/dev/null; then
-          pgid=$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')
-          if test -n "$pgid"; then
-            kill -KILL "-$pgid" 2>/dev/null || true
-          else
-            kill -KILL "$pid" 2>/dev/null || true
-          fi
-        fi
-      done
+      stop_groups $groups
     fi
     rm -f "$pidfile" {shlex.quote(RUNNER_EXITCODE_FILE)}
     exit 0
