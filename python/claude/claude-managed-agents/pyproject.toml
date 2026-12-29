@@ -4,14 +4,14 @@ version = "0.1.0"
 description = "Reference implementation for running Claude Managed Agents on Daytona."
 requires-python = ">=3.12"
 dependencies = [
-    "anthropic>=0.103",
+    "anthropic>=1.5.0",
     "daytona==2.18.0",
     "python-dotenv",
 ]
 
 [project.optional-dependencies]
 webhook = [
-    "anthropic[webhooks]>=0.103",
+    "anthropic[webhooks]>=1.5.0",
     "fastapi",
     "uvicorn[standard]",
 ]
