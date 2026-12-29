@@ -180,6 +180,19 @@ interaction completed
 
 The `uname -a` output shows the sandbox's own kernel, not your machine's, because the command ran in your sandbox.
 
+After a tool call that runs for a while, the interaction's event stream can stop delivering events while the interaction goes on and finishes; in our runs, tool calls of 45 seconds or longer triggered it and calls of 20 seconds or shorter did not. The server keeps the connection open with keep-alive comments, which the SDK does not pass on, so a plain `for event in stream` loop waits forever. Whenever the stream has been quiet for 30 seconds, `run_agent.py` checks the interaction's status; while a tool call runs, that request can wait a minute and answer 504, and the script checks again later. Once the interaction has ended, it reads the interaction's events again with `interactions.get(id, stream=True)` and prints the steps it has not printed yet:
+
+```
+interaction v1_...
+→ execute_bash {"Cwd":"","command":"sleep 110 && echo done"}
+(the event stream stopped early; reading the interaction's events again)
+← execute_bash (ok)
+done
+interaction completed
+```
+
+A single `execute_bash` call runs for at most 2 minutes, the `gemini-api` CLI's default `--command-timeout`; a longer command fails with `command timed out after 2m0s`.
+
 `run_agent.py` uses `antigravity-preview-09-2026`; set `GEMINI_AGENT` to run another agent. The `gemini-api` CLI works as a client too:
 
 ```
@@ -196,7 +209,7 @@ gemini-api agent run "Create hello.txt and run uname -a in bash." \
 - `create_environment.py`: creates a self-hosted environment and prints its id and key.
 - `worker.py`: one long-lived worker sandbox running `gemini-api environments connect`.
 - `provision_sandbox.py`: the `--provision-cmd` for `gemini-api environments poll`; one sandbox per interaction running `gemini-api environments serve`.
-- `run_agent.py`: the application side; creates an interaction and streams it.
+- `run_agent.py`: the application side; creates an interaction and streams it, reading its events again if the stream stops early.
 - `sandbox_lib.py`: image naming, sandbox sizing and creation, and the helpers that start and read the in-sandbox worker.
 
 ## Configuration
