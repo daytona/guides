@@ -4,7 +4,7 @@ Run Cursor Self-Hosted Pool workers in Daytona Linux sandboxes. A macOS or Linux
 
 Cursor keeps the agent loop and model access in its cloud. Commands, file changes, builds, and repository data stay in the Daytona sandbox. Each sandbox is a Linux virtual machine built from the included Dockerfile, with the workspace at `/home/daytona/workspace`.
 
-The guide uses the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) (`daytona==2.18.0`). The Daytona v2 SDK does not create Windows sandboxes yet, and every v2 Linux sandbox is already a virtual machine, so the separate `container`, `linux-vm`, and `windows` classes of the previous version are now one Linux image. For Windows workers, or to keep using the Daytona v0 API, use the [previous version of this guide](https://github.com/daytona/guides/tree/18307dd0150d595470b7c10282aab63e68e89ec6/python/cursor/self-hosted-machines).
+The guide uses the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) (`daytona==2.22.0`). The Daytona v2 SDK does not create Windows sandboxes yet, and every v2 Linux sandbox is already a virtual machine, so the separate `container`, `linux-vm`, and `windows` classes of the previous version are now one Linux image. For Windows workers, or to keep using the Daytona v0 API, use the [previous version of this guide](https://github.com/daytona/guides/tree/18307dd0150d595470b7c10282aab63e68e89ec6/python/cursor/self-hosted-machines).
 
 The controller commands below need a POSIX shell.
 
@@ -60,7 +60,7 @@ command -v build-cursor-self-hosted-image
 
 Both commands must resolve inside the current `.venv`.
 
-The package pins `daytona==2.18.0` and uses the Daytona v2 API for image and
+The package pins `daytona==2.22.0` and uses the Daytona v2 API for image and
 sandbox operations.
 
 ## Set up Cursor

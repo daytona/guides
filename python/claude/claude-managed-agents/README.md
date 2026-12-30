@@ -2,7 +2,7 @@
 
 Reference implementation for running [Claude Managed Agents](https://platform.claude.com/docs/en/managed-agents/overview) inside Daytona sandboxes as a self-hosted environment. See the [full guide](https://www.daytona.io/docs/en/guides/claude/claude-managed-agents) for the architecture story; this README covers how to run the reference.
 
-The reference uses the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) (`daytona==2.18.0`). To keep using the Daytona v0 API, use the [previous version of this example](https://github.com/daytona/guides/tree/fb1f8387fe696b51c91e2dc6c762ad92007e2cca/python/claude/claude-managed-agents).
+The reference uses the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) (`daytona==2.22.0`). To keep using the Daytona v0 API, use the [previous version of this example](https://github.com/daytona/guides/tree/fb1f8387fe696b51c91e2dc6c762ad92007e2cca/python/claude/claude-managed-agents).
 
 ## Prerequisites
 

@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "litellm>=1.50.0",
-    "daytona==2.18.0",
+    "daytona==2.22.0",
     "pyyaml>=6.0",
     "typer>=0.12.0",
     "python-dotenv>=1.0.0",

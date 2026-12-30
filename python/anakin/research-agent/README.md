@@ -75,7 +75,7 @@ Isolation limits what model-written code can do, but it doesn't stop prompt inje
 
 ## Earlier Versions
 
-This example runs on the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) with `daytona` 2.18.0. To keep using the Daytona v0 API, use the [previous version of this example](https://github.com/daytona/guides/tree/f8e258c/python/anakin/research-agent).
+This example runs on the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) with `daytona` 2.22.0. To keep using the Daytona v0 API, use the [previous version of this example](https://github.com/daytona/guides/tree/f8e258c/python/anakin/research-agent).
 
 ## Learn More
 
