@@ -56,22 +56,56 @@ for the authorization flow.
 
 | Token | Scope | Used for |
 |---|---|---|
-| `DEVIN_OUTPOSTS_TOKEN` | `account.outposts.machine` | Created with a service user by `outposts-connect`; used for queue list, watch, claim, and release. Sandboxes never receive this token; each remote gets its claim's connect token. |
+| `DEVIN_OUTPOSTS_TOKEN` | Outposts write (`account.outposts.write`) | Created with a service user by `outposts-connect`, or supplied during manual setup; used for queue list, watch, claim, and release. Sandboxes never receive this token; each remote gets its claim's connect token. |
 | `DAYTONA_API_KEY` | Daytona API access | Image builds and sandbox lifecycle calls. |
 | `GIT_TOKEN` | Repo-read access, only if `REPOS` needs it | Optional repo pre-clone step. |
+
+The orchestrator lists and watches the queue, which the **Outposts read**
+permission (`account.outposts.read`) allows, and it claims and releases
+sessions, which needs **Outposts write** (`account.outposts.write`). Outposts
+write implies read, so the token's service-user role needs Outposts write.
+Cognition has deprecated the older `account.outposts.machine` and
+`account.outposts.orchestrator` scopes: roles that already have them keep
+working, because both imply the write scope, but new roles should use Outposts
+write. See Cognition's [Outposts authentication reference](https://docs.devin.ai/cloud/outposts/reference#authentication).
+
+For `outposts-connect`, Devin chooses the service user's role. Cognition's
+partner documentation says only that Devin creates "a service user scoped to run
+the outpost worker"; it does not name the permission. Earlier versions of this
+guide listed `account.outposts.machine` for this token.
 
 `DEVIN_OUTPOSTS_TOKEN` is intentionally named after Devin's Outposts
 machine-serving contract. Do not treat it as interchangeable with a generic
 `DEVIN_API_TOKEN` from unrelated Devin API scripts.
 
+## What the sandbox holds
+
+- The remote's environment, which the agent's shell inherits, contains the
+  claim's connect token, `DEVIN_OUTPOST_CONNECT_TOKEN`. The orchestrator passes
+  it in the `sandbox.exec()` environment, not in the command string, so it does
+  not appear in the command Daytona records for the process.
+- The remote stores its credentials in `DEVIN_REMOTE_STATE_DIR`
+  (`/home/daytona/.devin/remote/sessions/<session>`). Sandboxes are persistent,
+  so this directory stays on disk while the sandbox is stopped and is still
+  there when the session resumes. It goes away when the sandbox is deleted.
+- Each claim, including the one made when a session resumes, returns a connect
+  token, and the orchestrator starts the remote with that claim's token.
+- `DEVIN_OUTPOSTS_TOKEN` and `DAYTONA_API_KEY` never enter the sandbox.
+- `GIT_TOKEN`, used for the optional `REPOS` pre-clone, is not saved in the
+  sandbox after `sandbox.git.clone()`.
+
+Cognition does not document the connect token's scope or lifetime.
+
 ## Manual outpost setup
 
 If the connection flow is unavailable, install the Devin CLI and create one
-outpost with an outpost-create token:
+outpost with an outpost-create token. Its service-user role also needs
+**Outposts write**, which covers creating and deleting outposts, so it can be
+the same key you later set as `DEVIN_OUTPOSTS_TOKEN`:
 
 | Token | Scope | Used for |
 |---|---|---|
-| Devin outpost-create token | `account.outposts.orchestrator` | One-time outpost creation with `devin worker outpost create`. Remove it from your shell after the outpost exists. |
+| Devin outpost-create token | Outposts write (`account.outposts.write`) | One-time outpost creation with `devin worker outpost create`. Remove it from your shell after the outpost exists. |
 
 ```bash
 export DEVIN_API_URL="https://api.devin.ai"
@@ -86,8 +120,8 @@ devin worker outpost create daytona-linux \
 
 Do not add `/opbeta` to `DEVIN_API_URL`; the queue client appends that path.
 Copy the returned outpost ID into `OUTPOST_ID` in `.env`, and set
-`DEVIN_OUTPOSTS_TOKEN` to a service-user key with the
-`account.outposts.machine` scope.
+`DEVIN_OUTPOSTS_TOKEN` to a service-user key whose role has Outposts write
+(`account.outposts.write`).
 
 ## Build the Linux image
 
@@ -149,7 +183,7 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the component and lifecyc
 
 | Variable | Required | Notes |
 |---|---:|---|
-| `DEVIN_OUTPOSTS_TOKEN` | Yes | Service-user key scoped for machine serving, `account.outposts.machine`. The orchestrator sends it as a bearer token to the queue API. Sandboxes never receive it; each remote gets only its claim's connect token. |
+| `DEVIN_OUTPOSTS_TOKEN` | Yes | Service-user key whose role has Outposts write (`account.outposts.write`), or a deprecated scope that implies it, written by `outposts-connect` or supplied during manual setup. The orchestrator sends it as a bearer token to the queue API. Sandboxes never receive it; each remote gets only its claim's connect token. |
 | `DEVIN_API_URL` | Yes | Devin API base without `/opbeta`. Default public base is `https://api.devin.ai`. |
 | `DAYTONA_API_KEY` | Yes | Used by the Daytona SDK for image builds and sandbox lifecycle operations. |
 | `OUTPOST_ID` | Yes | The outpost ID written by `outposts-connect` or returned by manual outpost creation. Run one orchestrator process per outpost. |
