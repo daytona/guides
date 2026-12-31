@@ -54,7 +54,7 @@ Before proceeding, complete the following steps:
 2. Install dependencies:
 
    ```bash
-   pip install -U google-adk "daytona-adk==2.0.0" "daytona==2.22.0" python-dotenv
+   pip install -U google-adk "daytona-adk==2.0.1" "daytona==2.22.0" python-dotenv
    ```
 
 3. Run the example:
