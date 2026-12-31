@@ -136,4 +136,4 @@ One caveat worth knowing before you scale this up: in this demo, `tests.py` doub
 
 ## Earlier Versions
 
-This example runs on the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) with `daytona` 2.18.0. To keep using the Daytona v0 API, use the [previous version of this example](https://github.com/daytona/guides/tree/f8e258c/python/fireworks/coding-agent).
+This example runs on the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) with `daytona` 2.22.0. To keep using the Daytona v0 API, use the [previous version of this example](https://github.com/daytona/guides/tree/f8e258c/python/fireworks/coding-agent).

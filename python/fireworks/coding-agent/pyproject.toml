@@ -12,7 +12,7 @@ authors = [
 readme = "README.md"
 requires-python = ">=3.10,<4.0"
 dependencies = [
-    "daytona==2.18.0",
+    "daytona==2.22.0",
     "python-dotenv>=1.0.0,<2.0.0",
 ]
 

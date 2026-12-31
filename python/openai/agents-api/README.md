@@ -6,7 +6,7 @@ This example runs an [OpenAI Agents API](https://developers.openai.com/api/docs/
 
 The sandbox runs `codex exec-server`, which opens an outbound connection to OpenAI and registers as the session's execution environment. No inbound ports are exposed. Your application creates the session, connects the sandbox, sends input, and streams the result.
 
-The example uses the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) (`daytona==2.18.0`). To keep using the Daytona v0 API, use the [previous version of this example](https://github.com/daytona/guides/tree/7f336aa761d9e7a1c4e99f0f9428c833b9de7a18/python/openai/agents-api).
+The example uses the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) (`daytona==2.22.0`). To keep using the Daytona v0 API, use the [previous version of this example](https://github.com/daytona/guides/tree/7f336aa761d9e7a1c4e99f0f9428c833b9de7a18/python/openai/agents-api).
 
 ## Features
 
@@ -45,7 +45,7 @@ cd guides/python/openai/agents-api
 ### Install dependencies
 
 ```bash
-pip install openai "daytona==2.18.0" python-dotenv
+pip install openai "daytona==2.22.0" python-dotenv
 ```
 
 The webhook-managed example additionally needs FastAPI and Uvicorn:

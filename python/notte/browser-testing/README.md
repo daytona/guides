@@ -71,7 +71,7 @@ Replace `APP_HTML` and `start_app()` with whatever runs in your sandbox. Any ser
 
 ## Earlier Versions
 
-This example runs on the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) with `daytona` 2.18.0. To keep using the Daytona v0 API, use the [previous version of this example](https://github.com/daytona/guides/tree/f8e258c/python/notte/browser-testing).
+This example runs on the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) with `daytona` 2.22.0. To keep using the Daytona v0 API, use the [previous version of this example](https://github.com/daytona/guides/tree/f8e258c/python/notte/browser-testing).
 
 ## Learn More
 

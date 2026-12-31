@@ -2,7 +2,7 @@
 
 Run Devin Outposts sessions on Daytona Linux sandboxes. A user runs the orchestrator on a machine they control. The orchestrator watches a Devin Outposts queue, claims sessions for one outpost, creates or resumes a Daytona sandbox for each session, launches the pinned `devin-remote` binary inside that sandbox, then releases and stops or deletes the sandbox when the session sleeps or ends.
 
-The reference uses the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) (`daytona==2.18.0`). The Daytona v2 SDK does not create Windows sandboxes yet, so this version serves Linux outposts only; it leaves Windows sessions in the queue unclaimed. For Windows outposts, or to keep using the Daytona v0 API, use the [previous version of this example](https://github.com/daytona/guides/tree/dd144d002f922a4941e3d25541d4abff64f9ced9/python/cognition/devin-outposts).
+The reference uses the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) (`daytona==2.22.0`). The Daytona v2 SDK does not create Windows sandboxes yet, so this version serves Linux outposts only; it leaves Windows sessions in the queue unclaimed. For Windows outposts, or to keep using the Daytona v0 API, use the [previous version of this example](https://github.com/daytona/guides/tree/dd144d002f922a4941e3d25541d4abff64f9ced9/python/cognition/devin-outposts).
 
 ## Prerequisites
 
@@ -12,7 +12,7 @@ The reference uses the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) 
 - A Devin organization administrator who can manage enterprise settings and service users.
 - A Linux outpost. Run one orchestrator process per outpost.
 
-Install the package. It pins `daytona==2.18.0` and uses the Daytona v2 API:
+Install the package. It pins `daytona==2.22.0` and uses the Daytona v2 API:
 
 ```bash
 git clone https://github.com/daytona/guides.git

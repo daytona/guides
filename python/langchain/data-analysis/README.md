@@ -58,7 +58,7 @@ Both keys stay in this Python process: LangChain calls the model provider from y
 3. Install dependencies:
 
    ```bash
-   pip install -U langchain langchain-anthropic "langchain-daytona-data-analysis==2.0.0" "daytona==2.18.0" python-dotenv
+   pip install -U langchain langchain-anthropic "langchain-daytona-data-analysis==2.0.0" "daytona==2.22.0" python-dotenv
    ```
 
 4. Copy the environment template and set your API keys in `.env`:

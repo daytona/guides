@@ -9,7 +9,7 @@ description = "Run claimed Cursor self-hosted workers in Daytona sandboxes"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-  "daytona==2.18.0",
+  "daytona==2.22.0",
   "python-dotenv",
 ]
 

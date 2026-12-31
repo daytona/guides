@@ -4,7 +4,7 @@ This example opens a canvas sketchpad in a full-screen Chromium window on a Dayt
 
 A [TypeScript version](../../../typescript/computer-use/claude-draws) of this example is also available.
 
-This guide uses the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) (`daytona.v2`, `daytona` 2.19.0) through `daytona-claude-toolsets` 2.x. The previous version of this example, which uses the v0 API (`daytona.v0`) through `daytona-claude-toolsets` 1.x, is available [at commit f5c116e](https://github.com/daytona/guides/tree/f5c116e4a15b926364427fd24bf8c54cc6573606/python/computer-use/claude-draws).
+This guide uses the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) (`daytona.v2`, `daytona` 2.22.0) through `daytona-claude-toolsets` 2.x. The previous version of this example, which uses the v0 API (`daytona.v0`) through `daytona-claude-toolsets` 1.x, is available [at commit f5c116e](https://github.com/daytona/guides/tree/f5c116e4a15b926364427fd24bf8c54cc6573606/python/computer-use/claude-draws).
 
 ## What you will build
 
@@ -97,7 +97,7 @@ Model-driven GUI runs are not deterministic: the same prompt will not produce th
 
 ## What changed for v2
 
-- `daytona-claude-toolsets` 2.1 or a later 2.x and `daytona` 2.19.0 without the `v0-sdk` extra (were 1.x and `daytona[v0-sdk]` 2.1.0).
+- `daytona-claude-toolsets` 2.1 or a later 2.x and `daytona` 2.22.0 without the `v0-sdk` extra (were 1.x and `daytona[v0-sdk]` 2.1.0).
 - The sandbox boots the Chromium image from `chromium_image`, because the v2 default image has no Chromium.
 - The desktop is 1280x720 instead of 1280x800, and the drawing band in `TASK` moved to 100 to 550 pixels from the top.
 - Chromium runs in kiosk mode on the desktop's X display, which the script looks up (`:99` on v2; v0 used a maximized window on `:0`), started with `sandbox.process.start` instead of an async process session. The script waits for the "Paint" window instead of Chromium's debugging port, so Chromium no longer opens a debugging port.

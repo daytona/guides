@@ -2,7 +2,7 @@
 
 Reference implementation for running [Gemini Managed Agents](https://aistudio.google.com/docs/antigravity-agent) with a self-hosted environment backed by Daytona sandboxes. Gemini runs the agent; every shell command and file edit the agent makes runs in a Daytona sandbox you own. See the [full guide](https://www.daytona.io/docs/en/guides/gemini/gemini-managed-agents) for the architecture story; this README covers how to run the reference.
 
-The reference uses the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) (`daytona==2.18.0`). To keep using the Daytona v0 API, use the [previous version of this example](https://github.com/daytona/guides/tree/463bdb5c56ddb3a3b03fb7c0b2e9834f40acfc97/python/gemini/gemini-managed-agents) with its `gemini-api` CLI pin raised to v0.8.0 (see below).
+The reference uses the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) (`daytona==2.22.0`). To keep using the Daytona v0 API, use the [previous version of this example](https://github.com/daytona/guides/tree/463bdb5c56ddb3a3b03fb7c0b2e9834f40acfc97/python/gemini/gemini-managed-agents) with its `gemini-api` CLI pin raised to v0.8.0 (see below).
 
 ## How it works
 

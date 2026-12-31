@@ -6,7 +6,7 @@ This example lets an OpenAI model operate a browser on a disposable Daytona desk
 
 `main.py` is self-contained. It creates the sandbox, starts the computer-use desktop, opens Firefox on the target page, runs the model's computer-use loop against a restrictive driver that permits screenshots and a single click, and deletes the sandbox when the run finishes.
 
-This guide uses the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) (`daytona.v2`, `daytona` 2.19.0). The previous version of this example, which uses the v0 API (`daytona.v0`), is available [at commit 5412cb1](https://github.com/daytona/guides/tree/5412cb16e4358c16b4a7f89b2fb4daa2e3d29bac/python/computer-use/openai-computer-use).
+This guide uses the [Daytona v2 API](https://www.daytona.com/docs/sandboxes) (`daytona.v2`, `daytona` 2.22.0). The previous version of this example, which uses the v0 API (`daytona.v0`), is available [at commit 5412cb1](https://github.com/daytona/guides/tree/5412cb16e4358c16b4a7f89b2fb4daa2e3d29bac/python/computer-use/openai-computer-use).
 
 ## Features
 
@@ -42,7 +42,7 @@ cd guides/python/computer-use/openai-computer-use
 ### Install dependencies
 
 ```bash
-pip install "openai==3.31.0" "daytona==2.19.0" python-dotenv
+pip install "openai==3.31.0" "daytona==2.22.0" python-dotenv
 ```
 
 ### Run the example
@@ -77,7 +77,7 @@ Deleted sandbox sbx_…
 
 ## What changed for v2
 
-- `daytona` 2.19.0 without the `v0-sdk` extra (was `daytona[v0-sdk]` 2.1.0), and the client calls `daytona.v2` instead of `daytona.v0`.
+- `daytona` 2.22.0 without the `v0-sdk` extra (was `daytona[v0-sdk]` 2.1.0), and the client calls `daytona.v2` instead of `daytona.v0`.
 - The browser is the desktop's Firefox ESR, because the v2 default image has no Chromium. It runs on the desktop's X display, which the script reads from the desktop's environment (`:99` on v2; v0 used `:0`), and is started with `sandbox.process.start` instead of a shell command ending in `&`.
 - The script waits until the page's window appears instead of sleeping for 10 seconds.
 - The desktop status is `status().desktop == "ready"` (was `get_status().status == "active"`), and a failed desktop stops the run at once.
