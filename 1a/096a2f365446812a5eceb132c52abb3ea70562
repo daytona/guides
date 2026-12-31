@@ -1,0 +1,41 @@
+typescript/convex/ai-app-builder/README.md
+  s_b9b15bede04905::t_0e8a40fc0904fb 93
+typescript/convex/ai-app-builder/convex/builder.ts
+  s_cf2aa7d2d3c4e9::t_8a3830a3f38796 81-82
+typescript/convex/ai-app-builder/package-lock.json
+  s_b7a187251a0d07::t_ec03886d3daa01 12,377-379
+typescript/convex/ai-app-builder/package.json
+  s_cf2aa7d2d3c4e9::t_c1f4aa9e46e062 18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1a096a2f365446812a5eceb132c52abb3ea70562",
+  "prompts": {},
+  "sessions": {
+    "s_b7a187251a0d07": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d334aead6ffeukPEBaduVQOa3D",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    },
+    "s_b9b15bede04905": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d3952c0ecffenXS3BnMqVk6HND",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    },
+    "s_cf2aa7d2d3c4e9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d334a74c6ffeAhefYdo6nCMqF2",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
