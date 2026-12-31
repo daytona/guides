@@ -78,6 +78,8 @@ export const build = action({
           persistent: false,
           autoStopInterval: 15,
           lifetimeSeconds: SANDBOX_LIFETIME_SECONDS,
+          // Without free capacity, give up before this call does (60 s), so no queued sandbox is left behind
+          queueTimeoutSeconds: 45,
         })
         .catch((error) => {
           abort.abort()

@@ -90,7 +90,7 @@ ai-app-builder/
 
 | Call | Purpose |
 | --- | --- |
-| `daytona.createSandbox` | a throwaway sandbox per generated app, from the `node:22-bookworm` image (`imageRef`; Daytona's base image has no Node.js). `persistent: false` with `autoStopInterval: 15` and `lifetimeSeconds: 7200`: deleted after 15 idle minutes, and 2 hours after creation at the latest |
+| `daytona.createSandbox` | a throwaway sandbox per generated app, from the `node:22-bookworm` image (`imageRef`; Daytona's base image has no Node.js). `persistent: false` with `autoStopInterval: 15` and `lifetimeSeconds: 7200`: deleted after 15 idle minutes, and 2 hours after creation at the latest. `queueTimeoutSeconds: 45`: if Daytona has no free capacity, the build fails within the call's 60-second wait instead of leaving a queued sandbox behind |
 | `daytona.writeFile` | write the Vite scaffold and each generated/updated `App.jsx` into `/root/app` (the sandbox runs as `root`) |
 | `daytona.run` | `npm install`, start the dev server (backgrounded with `nohup … &`), readiness poll |
 | `daytona.startSandbox` | confirm the sandbox still exists before a follow-up edit spends tokens; a deleted sandbox fails fast with "build the app again" |
