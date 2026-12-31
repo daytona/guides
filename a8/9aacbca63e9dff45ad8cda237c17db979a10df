@@ -1,0 +1,23 @@
+python/google-adk/code-generator-agent/README.md
+  s_b9b15bede04905::t_d1f465f8a4abd0 57
+python/langchain/data-analysis/README.md
+  s_b9b15bede04905::t_3bc05dd67f2c59 61
+python/tinyfish/web-agent/pyproject.toml
+  s_b9b15bede04905::t_b0e76f341bd0a7 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a89aacbca63e9dff45ad8cda237c17db979a10df",
+  "prompts": {},
+  "sessions": {
+    "s_b9b15bede04905": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d3952c0ecffenXS3BnMqVk6HND",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
